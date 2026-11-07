@@ -29,6 +29,36 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual((0...6).map { CallPolicy.retryDelay(failures: $0) }, [1, 2, 4, 8, 10, 10, 10])
     }
 
+    func testMeterSeparatesSkippedCyclesFromGapsInTheSound() {
+        var meter = DropoutMeter()
+        var time = 0.0
+        func feed(_ value: Float32, _ frames: Int, jump: Double = 0) {
+            time += jump
+            let samples = [Float32](repeating: value, count: frames * 2)
+            meter.cycle(sampleTime: time, samples: samples, stride: 2, frames: frames)
+            time += Double(frames)
+        }
+        feed(0, 512)
+        feed(0.5, 8192)
+        XCTAssertEqual([meter.skips, meter.gaps], [0, 0], "Starting to play is not a cutoff")
+        feed(0, 1024)
+        feed(0.5, 8192)
+        XCTAssertEqual([meter.skips, meter.gaps], [0, 1])
+        XCTAssertEqual(meter.lastGapFrames, 1024)
+        feed(0.5, 512, jump: 512)
+        XCTAssertEqual([meter.skips, meter.gaps], [1, 1])
+        XCTAssertEqual(meter.lastSkipFrames, 512)
+        feed(0, 44_100)
+        feed(0.5, 8192)
+        XCTAssertEqual(meter.gaps, 1, "Pausing is not a cutoff")
+        meter.restart()
+        feed(0.5, 512, jump: 9999)
+        XCTAssertEqual([meter.skips, meter.gaps], [2, 1], "A restart is one cutoff and keeps the earlier counts")
+        var fresh = DropoutMeter()
+        fresh.restart()
+        XCTAssertEqual(fresh.skips, 0, "The first start is not a cutoff")
+    }
+
     private func replay(_ inputs: [(Int, [Float32])], first: Int, outputs: [(Int, Int)]) -> [[Float32]] {
         func list(_ buffers: [(Int, [Float32])]) -> UnsafeMutableAudioBufferListPointer {
             // allocate() rejects zero buffers, but a device without input delivers exactly that.
