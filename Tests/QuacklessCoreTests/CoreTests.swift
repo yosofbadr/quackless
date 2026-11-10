@@ -29,6 +29,18 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual((0...6).map { CallPolicy.retryDelay(failures: $0) }, [1, 2, 4, 8, 10, 10, 10])
     }
 
+    func testRequestChangesOnlyGivenFields() throws {
+        let config = Config(mode: .calls, micLock: true, ignoredApps: ["a"])
+        let empty = try JSONDecoder().decode(Request.self, from: Data("{}".utf8))
+        XCTAssertEqual(empty.apply(to: config), config)
+        XCTAssertEqual(Request(mode: .off).apply(to: config), Config(mode: .off, micLock: true, ignoredApps: ["a"]))
+        XCTAssertThrowsError(try JSONDecoder().decode(Request.self, from: Data(#"{"mode":"loud"}"#.utf8)))
+    }
+
+    func testOldConfigStillLoads() throws {
+        XCTAssertEqual(try JSONDecoder().decode(Config.self, from: Data("{}".utf8)), Config())
+    }
+
     func testMeterSeparatesSkippedCyclesFromGapsInTheSound() {
         var meter = DropoutMeter()
         var time = 0.0

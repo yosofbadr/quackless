@@ -1,0 +1,84 @@
+import Foundation
+
+public struct Config: Codable, Equatable, Sendable {
+    public var mode: Mode
+    public var micLock: Bool
+    public var menuIcon: Bool
+    public var ignoredApps: [String]
+
+    public init(mode: Mode = .off, micLock: Bool = false, menuIcon: Bool = true, ignoredApps: [String] = []) {
+        self.menuIcon = menuIcon
+        self.mode = mode
+        self.micLock = micLock
+        self.ignoredApps = ignoredApps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .off
+        micLock = try c.decodeIfPresent(Bool.self, forKey: .micLock) ?? false
+        menuIcon = try c.decodeIfPresent(Bool.self, forKey: .menuIcon) ?? true
+        ignoredApps = try c.decodeIfPresent([String].self, forKey: .ignoredApps) ?? []
+    }
+}
+
+/// One JSON object per line. A request with no fields only reads the status.
+public struct Request: Codable, Equatable, Sendable {
+    public var mode: Mode?
+    public var micLock: Bool?
+    public var menuIcon: Bool?
+    /// macOS stores this one, so it is not part of `Config`.
+    public var openAtLogin: Bool?
+
+    public init(mode: Mode? = nil, micLock: Bool? = nil, menuIcon: Bool? = nil, openAtLogin: Bool? = nil) {
+        self.mode = mode
+        self.micLock = micLock
+        self.menuIcon = menuIcon
+        self.openAtLogin = openAtLogin
+    }
+
+    public func apply(to config: Config) -> Config {
+        var next = config
+        if let mode { next.mode = mode }
+        if let micLock { next.micLock = micLock }
+        if let menuIcon { next.menuIcon = menuIcon }
+        return next
+    }
+}
+
+public enum Permission: String, Codable, Sendable { case granted, denied, undecided, unavailable }
+
+public struct Status: Codable, Equatable, Sendable {
+    public var version: String
+    public var mode: Mode
+    public var micLock: Bool
+    public var menuIcon: Bool
+    public var openAtLogin: Bool
+    public var permission: Permission
+    public var protecting: Bool
+    public var callApps: [String]
+    public var output: String?
+    public var input: String?
+    /// Cutoffs since the call started. See `DropoutMeter`.
+    public var skips: Int
+    public var gaps: Int
+    public var error: String?
+
+    public init(version: String, mode: Mode, micLock: Bool, menuIcon: Bool, openAtLogin: Bool,
+                permission: Permission, protecting: Bool,
+                callApps: [String], output: String?, input: String?, skips: Int = 0, gaps: Int = 0, error: String?) {
+        self.version = version
+        self.mode = mode
+        self.micLock = micLock
+        self.menuIcon = menuIcon
+        self.openAtLogin = openAtLogin
+        self.permission = permission
+        self.protecting = protecting
+        self.callApps = callApps
+        self.output = output
+        self.input = input
+        self.skips = skips
+        self.gaps = gaps
+        self.error = error
+    }
+}
