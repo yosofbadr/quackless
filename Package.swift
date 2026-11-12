@@ -6,6 +6,8 @@ let package = Package(
     platforms: [.macOS("14.2")],
     targets: [
         .target(name: "QuacklessCore"),
+        // Installed as `quackless`. Built under another name because the disk ignores case.
+        .executableTarget(name: "quackless-cli", dependencies: ["QuacklessCore"], path: "Sources/CLI"),
         .testTarget(name: "QuacklessCoreTests", dependencies: ["QuacklessCore"]),
     ]
 )

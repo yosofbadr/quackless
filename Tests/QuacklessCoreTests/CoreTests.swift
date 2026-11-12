@@ -41,6 +41,33 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(Config.self, from: Data("{}".utf8)), Config())
     }
 
+    func testCommandsMapToRequests() throws {
+        XCTAssertEqual(try CLI.parse(["status", "--json"]), .send(Request(), json: true))
+        XCTAssertEqual(try CLI.parse(["on"]), .send(Request(mode: .calls), json: false))
+        XCTAssertEqual(try CLI.parse(["--json", "mic-unlock"]), .send(Request(micLock: false), json: true))
+        XCTAssertEqual(try CLI.parse(["hide-icon"]), .send(Request(menuIcon: false), json: false))
+        XCTAssertEqual(try CLI.parse(["login-on"]), .send(Request(openAtLogin: true), json: false))
+        XCTAssertEqual(try CLI.parse([]), .help)
+        XCTAssertEqual(try CLI.parse(["off", "--help"]), .help)
+        for bad in [["loud"], ["on", "off"], ["status", "--jsn"], ["--json"]] {
+            XCTAssertThrowsError(try CLI.parse(bad), "\(bad)")
+        }
+    }
+
+    func testBlockedProtectionIsNotReportedAsSuccess() {
+        func status(_ permission: Permission, error: String? = nil) -> Status {
+            Status(version: "", mode: .calls, micLock: false, menuIcon: true, openAtLogin: false, permission: permission, protecting: false,
+                   callApps: [], output: nil, input: nil, error: error)
+        }
+        XCTAssertEqual(CLI.exitCode(for: Request(mode: .calls), status(.granted)), 0)
+        XCTAssertEqual(CLI.exitCode(for: Request(mode: .calls), status(.undecided)), 4)
+        XCTAssertEqual(CLI.exitCode(for: Request(mode: .always), status(.granted, error: "x")), 4)
+        XCTAssertEqual(CLI.exitCode(for: Request(mode: .off), status(.denied)), 0)
+        XCTAssertEqual(CLI.exitCode(for: Request(), status(.denied)), 0)
+        XCTAssertEqual(CLI.exitCode(for: Request(openAtLogin: true), status(.granted)), 4)
+        XCTAssertEqual(CLI.exitCode(for: Request(openAtLogin: false), status(.granted)), 0)
+    }
+
     func testMeterSeparatesSkippedCyclesFromGapsInTheSound() {
         var meter = DropoutMeter()
         var time = 0.0
