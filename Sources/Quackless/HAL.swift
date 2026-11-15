@@ -1,0 +1,130 @@
+import CoreAudio
+import Foundation
+import QuacklessCore
+
+struct HALError: Error, CustomStringConvertible {
+    let step: String
+    let status: OSStatus
+    var description: String { "\(step) failed (\(status))" }
+}
+
+func check(_ status: OSStatus, _ step: String) throws {
+    if status != noErr { throw HALError(step: step, status: status) }
+}
+
+enum HAL {
+    static let system = AudioObjectID(kAudioObjectSystemObject)
+
+    static func address(_ selector: AudioObjectPropertySelector,
+                        _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    static func value<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, default initial: T) -> T? {
+        var address = address(selector)
+        var size = UInt32(MemoryLayout<T>.size)
+        var value = initial
+        let status = withUnsafeMutableBytes(of: &value) {
+            AudioObjectGetPropertyData(object, &address, 0, nil, &size, $0.baseAddress!)
+        }
+        return status == noErr ? value : nil
+    }
+
+    static func string(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var address = address(selector)
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var value: Unmanaged<CFString>?
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as String?
+    }
+
+    static func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                        _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var address = address(selector, scope)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &ids) == noErr else { return [] }
+        return Array(ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
+    }
+
+    static func defaultDevice(input: Bool) -> AudioObjectID? {
+        let selector = input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice
+        guard let id = value(system, selector, default: AudioObjectID(0)), id != 0 else { return nil }
+        return id
+    }
+
+    static func setDefaultInput(_ device: AudioObjectID) -> OSStatus {
+        var address = address(kAudioHardwarePropertyDefaultInputDevice)
+        var id = device
+        return AudioObjectSetPropertyData(system, &address, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
+    }
+
+    static func name(_ device: AudioObjectID?) -> String? { device.flatMap { string($0, kAudioObjectPropertyName) } }
+    static func transport(_ device: AudioObjectID) -> UInt32 {
+        value(device, kAudioDevicePropertyTransportType, default: UInt32(0)) ?? 0
+    }
+
+    static func isBluetooth(_ device: AudioObjectID) -> Bool {
+        [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(device))
+    }
+
+    static func builtInMicrophone() -> AudioObjectID? {
+        objects(system, kAudioHardwarePropertyDevices).first {
+            transport($0) == kAudioDeviceTransportTypeBuiltIn
+                && !objects($0, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty
+        }
+    }
+
+    /// Pass the previous result: a process keeps its PID and bundle ID, and each read is a
+    /// round trip to the audio server.
+    static func processes(known: [AudioProcess]) -> [AudioProcess] {
+        let known = Dictionary(known.map { ($0.objectID, $0) }, uniquingKeysWith: { first, _ in first })
+        return objects(system, kAudioHardwarePropertyProcessObjectList).map { id in
+            AudioProcess(
+                objectID: id,
+                pid: known[id]?.pid ?? value(id, kAudioProcessPropertyPID, default: pid_t(-1)) ?? -1,
+                bundleID: known[id]?.bundleID ?? string(id, kAudioProcessPropertyBundleID) ?? "",
+                usesMicrophone: (value(id, kAudioProcessPropertyIsRunningInput, default: UInt32(0)) ?? 0) != 0
+            )
+        }
+    }
+}
+
+/// Undocumented system functions, looked up at runtime so a macOS that drops them fails safely.
+enum PrivateAPI {
+    private typealias Duck = @convention(c) (AudioDeviceID, Float32, UnsafePointer<AudioTimeStamp>?, Float32) -> OSStatus
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private typealias Ask = @convention(c) (CFString, CFDictionary?, @escaping @convention(block) (Bool) -> Void) -> Void
+
+    private static func lookup<T>(_ name: String, in path: String, as type: T.Type) -> T? {
+        guard let library = dlopen(path, RTLD_NOW), let symbol = dlsym(library, name) else { return nil }
+        return unsafeBitCast(symbol, to: type)
+    }
+
+    private static let tcc = "/System/Library/PrivateFrameworks/TCC.framework/TCC"
+    private static let service = "kTCCServiceAudioCapture" as CFString
+    private static let duckFunction = lookup("AudioDeviceDuck", in: "/System/Library/Frameworks/CoreAudio.framework/CoreAudio", as: Duck.self)
+    private static let preflight = lookup("TCCAccessPreflight", in: tcc, as: Preflight.self)
+    private static let ask = lookup("TCCAccessRequest", in: tcc, as: Ask.self)
+
+    /// macOS never lowers an app that is itself lowering others. 0.999 is an inaudible request
+    /// that earns that exemption; exactly 1 withdraws it.
+    static func duck(_ device: AudioDeviceID, level: Float32) throws {
+        guard let duckFunction else { throw HALError(step: "Finding AudioDeviceDuck", status: -1) }
+        try check(duckFunction(device, level, nil, 0), "AudioDeviceDuck")
+    }
+
+    static func permission() -> Permission {
+        guard let preflight else { return .unavailable }
+        switch preflight(service, nil) {
+        case 0: return .granted
+        case 1: return .denied
+        default: return .undecided
+        }
+    }
+
+    static func requestPermission(_ done: @escaping (Bool) -> Void) {
+        ask?(service, nil, done)
+    }
+}
