@@ -27,6 +27,13 @@
       "subtitle": "Quackless",
       "description": "Keep the Mac's own microphone selected so Bluetooth headphones stay in high quality.",
       "mode": "no-view"
+    },
+    {
+      "name": "status",
+      "title": "Call Audio Status",
+      "subtitle": "Quackless",
+      "description": "See whether protection is working and change its settings.",
+      "mode": "view"
     }
   ],
   "dependencies": {
