@@ -50,6 +50,11 @@ test("client sends a request, reads split replies and opens the app when it is n
     assert.equal(opened.mode, "always");
     assert.equal(received, '{"mode":"always"}\n');
     server.close();
+
+    const other = createServer((client) => client.on("data", () => client.end('{"version":"9.0.0","state":"on"}\n')));
+    await new Promise<void>((done) => other.listen(join(home, "agent.sock"), done));
+    await assert.rejects(send(), /do not match/);
+    other.close();
   } finally {
     rmSync(home, { recursive: true });
   }
