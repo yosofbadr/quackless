@@ -18,15 +18,20 @@ There is also a [Raycast extension](raycast) and a `quackless` command. Run `qua
 
 ## Install
 
-You need macOS 14.2 or later and Apple's command line tools (`xcode-select --install`).
+You need macOS 14.2 or later and [Homebrew](https://brew.sh).
 
 ```sh
-git clone https://github.com/yosofbadr/quackless.git
-cd quackless
-./scripts/install.sh
+brew install yosofbadr/tap/quackless
+quackless on
 ```
 
-Choose **During Calls** in the menu, then allow audio recording when macOS asks. To remove it, run `./scripts/uninstall.sh`.
+Allow audio recording when macOS asks. To open Quackless at login, run `quackless login-on`.
+
+After an update, quit Quackless from its menu and run `quackless on` again. macOS may ask for permission again too.
+
+To remove it, run `quackless login-off`, quit it from its menu, then run `brew uninstall quackless`.
+
+To build it without Homebrew, clone this repo and run `./scripts/install.sh`.
 
 ## Good to know
 
