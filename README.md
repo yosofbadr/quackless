@@ -14,7 +14,7 @@ Quackless sits in your menu bar and starts by itself when an app uses your micro
 - **Always** covers the first few seconds of a call too.
 - **Lock to Mac Microphone** stops Bluetooth headphones switching to muffled call sound.
 
-There is also a [Raycast extension](raycast) and a `quackless` command. Run `quackless help` to see what it can do.
+There is also a [Raycast extension](raycast), a `quackless` command and a [skill for coding agents](skills/quackless). Run `quackless help` to see what the command can do.
 
 ## Install
 
@@ -40,5 +40,9 @@ To build it without Homebrew, clone this repo and run `./scripts/install.sh`.
 - If you share your whole screen, people may hear your sound twice. Share a window instead.
 - Other apps that change volume per app can clash with it, so quit them first.
 - Apple doesn't officially support this, so a macOS update could break it.
+
+## Develop
+
+You need [just](https://just.systems). Run `just setup` once. `just dev` builds the app, installs it and opens it, and `just check` runs every check.
 
 [How it works](docs/how-it-works.md)
