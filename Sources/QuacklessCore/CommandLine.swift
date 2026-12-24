@@ -27,6 +27,7 @@ public enum CLI {
       login-off     Stop doing that
       help          Show this text
 
+    Every command except status opens Quackless if it is not running.
     Every command prints the resulting state. --json prints it as one JSON object.
 
     Exit codes:

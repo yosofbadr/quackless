@@ -1,12 +1,14 @@
 #!/bin/bash
 # Builds build/Quackless.app. Set SIGN_IDENTITY to sign with a certificate (default: ad hoc).
+# SWIFT_FLAGS adds options to swift build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release
+read -ra flags <<<"-c release ${SWIFT_FLAGS:-}"
+swift build "${flags[@]}"
 app=build/Quackless.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
-bin="$(swift build -c release --show-bin-path)"
+bin="$(swift build "${flags[@]}" --show-bin-path)"
 cp "$bin/Quackless" "$app/Contents/MacOS/"
 cp "$bin/quackless-cli" "$app/Contents/Helpers/quackless"
 cp Info.plist "$app/Contents/"
