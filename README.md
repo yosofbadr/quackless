@@ -2,7 +2,7 @@
 
 # Quackless
 
-macOS turns your music and videos down when you join a call. Quackless keeps them at full volume.
+macOS turns your music and videos down when you join a call. Quackless keeps them at full volume. Hear the difference on the [Quackless website](https://quackless.yosofbadr.com).
 
 ![Quackless in Raycast](raycast/media/quackless.png)
 
