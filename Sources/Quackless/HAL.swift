@@ -76,6 +76,11 @@ enum HAL {
         }
     }
 
+    static func isPlaying(_ process: AudioObjectID, on device: AudioObjectID) -> Bool {
+        value(process, kAudioProcessPropertyIsRunningOutput, default: UInt32(0)) == 1
+            && objects(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput).contains(device)
+    }
+
     /// Pass the previous result: a process keeps its PID and bundle ID, and each read is a
     /// round trip to the audio server.
     static func processes(known: [AudioProcess]) -> [AudioProcess] {

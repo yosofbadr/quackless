@@ -25,6 +25,17 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(hold.shouldProtect(mode: .always, inCall: false, now: 99))
     }
 
+    func testStartFailsOnlyWhileAnAppKeepsPlaying() {
+        var wait = StartWait(limit: 10)
+        XCTAssertFalse(wait.hasFailed(appIsPlaying: false, now: 0))
+        XCTAssertFalse(wait.hasFailed(appIsPlaying: false, now: 60), "Silence is not a failure")
+        XCTAssertFalse(wait.hasFailed(appIsPlaying: true, now: 62))
+        XCTAssertFalse(wait.hasFailed(appIsPlaying: true, now: 72))
+        XCTAssertTrue(wait.hasFailed(appIsPlaying: true, now: 72.1))
+        XCTAssertFalse(wait.hasFailed(appIsPlaying: false, now: 74))
+        XCTAssertFalse(wait.hasFailed(appIsPlaying: true, now: 76), "A pause starts the count again")
+    }
+
     func testRetriesStartQuicklyAndSlowDown() {
         XCTAssertEqual((0...6).map { CallPolicy.retryDelay(failures: $0) }, [1, 2, 4, 8, 10, 10, 10])
     }

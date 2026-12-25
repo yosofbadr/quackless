@@ -19,7 +19,7 @@ final class Agent {
     private var error: String?
     private var retryAfter: TimeInterval = 0
     private var failures = 0
-    private var startedAt: TimeInterval = 0
+    private var startWait = StartWait()
     private var checkedAt: TimeInterval = 0
     private var reported = (skips: UInt32(0), gaps: UInt32(0))
     private var asking = false
@@ -121,9 +121,14 @@ final class Agent {
 
     private func checkHealth() {
         logDropouts()
-        guard engine.target != nil else { return }
+        guard let target = engine.target else { return }
         guard engine.hasStarted else {
-            if now() - startedAt > 10 { fail("Audio did not start, so protection was paused") }
+            let appIsPlaying = processes.contains {
+                !target.excluded.contains($0.objectID) && HAL.isPlaying($0.objectID, on: target.device)
+            }
+            if startWait.hasFailed(appIsPlaying: appIsPlaying, now: now()) {
+                fail("Audio did not start, so protection was paused")
+            }
             return
         }
         // After a busy spell two checks can run back to back, too close together to see audio move.
@@ -187,8 +192,8 @@ final class Agent {
         }
         do {
             try engine.start(target)
-            startedAt = now()
-            checkedAt = startedAt
+            startWait = StartWait()
+            checkedAt = now()
             error = nil
             log.notice("Protection on, \(self.callers.count) call process(es), \(target.sampleRate) Hz")
         } catch {

@@ -46,6 +46,25 @@ public enum CallPolicy {
     }
 }
 
+/// Decides when protection that has not started counts as broken. macOS starts it only once another app plays
+/// sound, so silence is not a failure.
+public struct StartWait: Sendable {
+    public let limit: TimeInterval
+    private var playingSince: TimeInterval?
+
+    public init(limit: TimeInterval = 10) { self.limit = limit }
+
+    public mutating func hasFailed(appIsPlaying: Bool, now: TimeInterval) -> Bool {
+        guard appIsPlaying else {
+            playingSince = nil
+            return false
+        }
+        let since = playingSince ?? now
+        playingSince = since
+        return now - since > limit
+    }
+}
+
 /// Keeps protection on briefly after a call, so a dropped microphone does not cause a rebuild.
 public struct CallHold: Sendable {
     public let grace: TimeInterval

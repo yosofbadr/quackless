@@ -6,11 +6,13 @@ import QuacklessCore
 final class MenuBar: NSObject, NSMenuDelegate {
     private let agent: Agent
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let titleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var icon: QuacklessIcon??
 
     init(agent: Agent) {
         self.agent = agent
         super.init()
+        titleItem.isEnabled = false
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
@@ -22,6 +24,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         let status = agent.status()
         if item.isVisible != status.menuIcon { item.isVisible = status.menuIcon }
         let (title, next) = summary(status)
+        titleItem.title = title // The menu may be open, so it has to change with the icon.
         let description = "Quackless: \(title)"
         item.button?.toolTip = description
         item.button?.setAccessibilityLabel(description)
@@ -32,9 +35,10 @@ final class MenuBar: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        refresh()
         let status = agent.status()
         menu.removeAllItems()
-        menu.addItem(withTitle: summary(status).title, action: nil, keyEquivalent: "").isEnabled = false
+        menu.addItem(titleItem)
         if status.mode != .off, status.permission == .denied || status.permission == .undecided {
             add(to: menu, "Open Privacy Settings…", #selector(openPrivacySettings))
         }
