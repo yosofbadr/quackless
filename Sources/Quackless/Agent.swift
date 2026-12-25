@@ -6,7 +6,7 @@ import ServiceManagement
 
 /// Compares what should be running with what is, whenever the audio setup changes. Main queue only.
 final class Agent {
-    static let version = "0.1.0"
+    static let version = "0.1.1"
     private let log = Logger(subsystem: "io.github.yosofbadr.quackless", category: "agent")
     /// Called on the main queue after every check, whether or not anything changed.
     var onUpdate: (() -> Void)?
