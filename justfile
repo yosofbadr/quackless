@@ -20,8 +20,3 @@ raycast-dev:
 check:
     swift test
     cd raycast && node --test tests/ && npm run typecheck && npm run lint && npm run build
-
-# Push the committed raycast/ folder to the Raycast store fork: just publish-raycast "<commit message>" [branch]
-[positional-arguments]
-publish-raycast *args:
-    ./scripts/publish-raycast.sh "$@"

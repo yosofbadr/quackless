@@ -9,8 +9,3 @@ The app answers one JSON line per request on a Unix socket. `Request` and `Statu
 ## Commands
 
 Run `just` to list the recipes. Run `just check` before every commit.
-
-## Publishing
-
-- **App and command:** the Homebrew formula in `yosofbadr/homebrew-tap` builds a tagged release with `scripts/build-app.sh`.
-- **Raycast extension:** the store publishes from the `raycast/extensions` repo. `just publish-raycast "<commit message>"` copies the committed `raycast/` folder there, without `tests/`, and pushes it to the fork branch behind the store pull request.
