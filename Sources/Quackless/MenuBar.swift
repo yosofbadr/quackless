@@ -18,6 +18,7 @@ final class MenuBar: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
+        popover.contentSize = NSSize(width: 344, height: 520)
         popover.contentViewController = NSHostingController(rootView: PopoverView(model: model))
 
         if let button = item.button {

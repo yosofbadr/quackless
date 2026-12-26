@@ -115,7 +115,7 @@ struct PopoverView: View {
                 }
                 .padding(14)
             }
-            .frame(maxHeight: 440)
+            .frame(minHeight: 360, idealHeight: 440, maxHeight: 520)
             Divider()
             footerSection
         }
