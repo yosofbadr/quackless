@@ -6,6 +6,22 @@ import { promisify } from "node:util";
 
 export type Mode = "off" | "calls" | "always";
 
+export interface AppAudioState {
+  bundleID: string;
+  playing: boolean;
+  volume: number;
+  muted: boolean;
+  custom: boolean;
+}
+
+export interface AudioDeviceInfo {
+  uid: string;
+  name: string;
+  isDefault: boolean;
+  isBluetooth: boolean;
+  isVirtual: boolean;
+}
+
 export interface Status {
   version: string;
   mode: Mode;
@@ -23,6 +39,11 @@ export interface Status {
   micPermission?: "granted" | "denied" | "undecided" | "unavailable";
   dictationMuting?: boolean;
   dictationError?: string;
+  outputVolume?: number;
+  outputMuted?: boolean;
+  apps?: AppAudioState[];
+  outputs?: AudioDeviceInfo[];
+  inputs?: AudioDeviceInfo[];
 }
 
 export class NotRunningError extends Error {
@@ -41,7 +62,20 @@ function socketPath() {
   return join(process.env.QUACKLESS_HOME ?? join(homedir(), "Library/Application Support/Quackless"), "agent.sock");
 }
 
-type Request = { mode?: Mode; micLock?: boolean; menuIcon?: boolean; dictationMute?: boolean; openAtLogin?: boolean };
+type AppVolumeUpdate = { app: string; volume?: number; muted?: boolean };
+type Request = {
+  mode?: Mode;
+  micLock?: boolean;
+  menuIcon?: boolean;
+  dictationMute?: boolean;
+  openAtLogin?: boolean;
+  setAppVolume?: AppVolumeUpdate;
+  resetAppVolume?: string;
+  setOutput?: string;
+  setInput?: string;
+  setOutputVolume?: number;
+  setOutputMuted?: boolean;
+};
 
 /** Checks every field the commands read. Another version of the app may answer in a different shape. */
 function isStatus(value: unknown): value is Status {

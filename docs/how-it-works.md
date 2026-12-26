@@ -28,6 +28,14 @@ If you hide the icon, open Quackless again to bring it back.
 
 `quackless` only sends requests to the app, so your terminal needs no audio permission. Add `--json` to any command to get the state as one JSON object.
 
+## Per-app volume, mute and boost
+
+Apps at their default 100% play straight to macOS with zero overhead. When you adjust an app's slider or mute it (in the menu bar popover, Raycast, or `quackless volume <bundle-id> <0-400|reset>`):
+
+1. Quackless creates a private `CATapDescription` for that app's process group (grouping multi-process apps such as browser helpers under one slider) and replays it through a smooth gain ramp.
+2. Volumes above 100% (up to 400%) apply soft clipping above 0.9 to avoid harsh digital distortion.
+3. Any app handled by the per-app mixer is excluded from the bulk anti-ducking tap so it is never played twice, while still benefiting from Quackless's call anti-ducking exemption.
+
 ## Mute calls while dictating
 
 macOS allows multiple apps to read the same microphone at once, so dictating while on a call normally broadcasts your dictation to everyone on the call.

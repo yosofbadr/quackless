@@ -2,16 +2,16 @@
 
 # Quackless
 
-macOS turns your music and videos down when you join a call. Quackless keeps them at full volume. Hear the difference on the [Quackless website](https://quackless.yosofbadr.com).
+macOS turns your music and videos down when you join a call, and gives you no per-app volume control. Quackless keeps your audio at full volume, lets you control volume and boost per app, and mutes calls while you dictate. Hear the difference on the [Quackless website](https://quackless.yosofbadr.com).
 
 ![Quackless in Raycast](raycast/media/quackless.png)
 
 ## How to use it
 
-Quackless sits in your menu bar and starts by itself when an app uses your microphone. Pick a setting from its menu:
+Quackless sits in your menu bar with a popover for live audio control:
 
-- **During Calls** protects your sound while you're on a call.
-- **Always** covers the first few seconds of a call too.
+- **Per-app volume, mute and boost (up to 400%)** for apps playing audio, plus output and input device switching.
+- **During Calls / Always** keeps other apps at full volume during calls instead of letting macOS duck them.
 - **Lock to Mac Microphone** stops Bluetooth headphones switching to muffled call sound.
 - **Mute Calls While Dictating** silences other apps' microphone input while you dictate (uses the optional virtual mic driver; install with `just install-driver`).
 

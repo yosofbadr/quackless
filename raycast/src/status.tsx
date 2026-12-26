@@ -120,6 +120,35 @@ export default function Command() {
             <List.Item icon={Icon.SpeakerOn} title="Output" subtitle={data.output ?? "None"} />
             <List.Item icon={Icon.Microphone} title="Microphone" subtitle={data.input ?? "None"} />
           </List.Section>
+          {data.apps && data.apps.length > 0 && (
+            <List.Section title="App Volume">
+              {data.apps.map((app) => {
+                const percent = app.muted ? "Muted" : `${Math.round(app.volume * 100)}%`;
+                return (
+                  <List.Item
+                    key={app.bundleID}
+                    icon={app.muted ? Icon.SpeakerOff : Icon.SpeakerHigh}
+                    title={appName(app.bundleID, apps)}
+                    subtitle={percent}
+                    actions={
+                      <ActionPanel>
+                        <Action
+                          title={app.muted ? "Unmute App" : "Mute App"}
+                          icon={app.muted ? Icon.SpeakerHigh : Icon.SpeakerOff}
+                          onAction={() => change({ setAppVolume: { app: app.bundleID, muted: !app.muted } })}
+                        />
+                        <Action
+                          title="Reset to 100%"
+                          icon={Icon.ArrowCounterClockwise}
+                          onAction={() => change({ resetAppVolume: app.bundleID })}
+                        />
+                      </ActionPanel>
+                    }
+                  />
+                );
+              })}
+            </List.Section>
+          )}
           <List.Section title="Keep Other Apps at Full Volume">
             {(Object.keys(MODES) as Mode[]).map((mode) => (
               <List.Item

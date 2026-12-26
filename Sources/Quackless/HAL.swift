@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import CoreAudio
 import Foundation
@@ -63,6 +64,72 @@ enum HAL {
         var address = address(kAudioHardwarePropertyDefaultInputDevice)
         var id = device
         return AudioObjectSetPropertyData(system, &address, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
+    }
+
+    static func setDefaultOutput(_ device: AudioObjectID) -> OSStatus {
+        var address = address(kAudioHardwarePropertyDefaultOutputDevice)
+        var id = device
+        return AudioObjectSetPropertyData(system, &address, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &id)
+    }
+
+    static func isHidden(_ device: AudioObjectID) -> Bool {
+        (value(device, kAudioDevicePropertyIsHidden, default: UInt32(0)) ?? 0) != 0
+    }
+
+    static func outputDevices() -> [AudioDeviceInfo] {
+        let defaultID = defaultDevice(input: false)
+        return objects(system, kAudioHardwarePropertyDevices).compactMap { id in
+            guard !isHidden(id), !isVirtualMic(id),
+                  !objects(id, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput).isEmpty,
+                  let deviceUID = uid(id), !deviceUID.hasPrefix("quackless-"),
+                  let deviceName = name(id) else { return nil }
+            return AudioDeviceInfo(uid: deviceUID, name: deviceName, isDefault: id == defaultID,
+                                   isBluetooth: isBluetooth(id), isVirtual: false)
+        }
+    }
+
+    static func inputDevices() -> [AudioDeviceInfo] {
+        let defaultID = defaultDevice(input: true)
+        return objects(system, kAudioHardwarePropertyDevices).compactMap { id in
+            guard !isHidden(id),
+                  !objects(id, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty,
+                  let deviceUID = uid(id), !deviceUID.hasPrefix("quackless-"),
+                  let deviceName = name(id) else { return nil }
+            return AudioDeviceInfo(uid: deviceUID, name: deviceName, isDefault: id == defaultID,
+                                   isBluetooth: isBluetooth(id), isVirtual: isVirtualMic(id))
+        }
+    }
+
+    static func outputVolume(of device: AudioObjectID) -> Double? {
+        var address = address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput)
+        guard AudioObjectHasProperty(device, &address) else { return nil }
+        var volume: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &volume) == noErr else { return nil }
+        return Double(volume)
+    }
+
+    @discardableResult
+    static func setOutputVolume(_ volume: Double, of device: AudioObjectID) -> OSStatus {
+        var address = address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput)
+        var level = Float32(min(1.0, max(0.0, volume)))
+        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &level)
+    }
+
+    static func isOutputMuted(_ device: AudioObjectID) -> Bool? {
+        var address = address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput)
+        guard AudioObjectHasProperty(device, &address) else { return nil }
+        var muted: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) == noErr else { return nil }
+        return muted != 0
+    }
+
+    @discardableResult
+    static func setOutputMuted(_ muted: Bool, of device: AudioObjectID) -> OSStatus {
+        var address = address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput)
+        var value: UInt32 = muted ? 1 : 0
+        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
     }
 
     static func name(_ device: AudioObjectID?) -> String? { device.flatMap { string($0, kAudioObjectPropertyName) } }
@@ -151,7 +218,8 @@ enum HAL {
                 objectID: id,
                 pid: known[id]?.pid ?? value(id, kAudioProcessPropertyPID, default: pid_t(-1)) ?? -1,
                 bundleID: known[id]?.bundleID ?? string(id, kAudioProcessPropertyBundleID) ?? "",
-                usesMicrophone: (value(id, kAudioProcessPropertyIsRunningInput, default: UInt32(0)) ?? 0) != 0
+                usesMicrophone: (value(id, kAudioProcessPropertyIsRunningInput, default: UInt32(0)) ?? 0) != 0,
+                playingOutput: (value(id, kAudioProcessPropertyIsRunningOutput, default: UInt32(0)) ?? 0) != 0
             )
         }
     }

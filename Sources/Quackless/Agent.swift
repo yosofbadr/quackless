@@ -13,6 +13,7 @@ final class Agent {
     private let configURL: URL
     private var config: Config
     private let engine = ReplayEngine()
+    private let perAppMixer = PerAppMixer()
     private let micGate = MicGateEngine()
     private var hold = CallHold()
     private var dictationGate = DictationGate()
@@ -55,6 +56,7 @@ final class Agent {
     func stop() {
         dictationReleaseWork?.cancel()
         dictationReleaseWork = nil
+        perAppMixer.stopAll()
         engine.stop()
         micGate.stop()
         micGate.clearMute(on: HAL.device(forUID: HAL.virtualMicUID))
@@ -64,7 +66,26 @@ final class Agent {
     func handle(_ request: Request) -> Status {
         // Listeners and the timer keep the state current, so reading it needs no new scan.
         guard request != Request() else { return status() }
-        let next = request.apply(to: config)
+        var next = request.apply(to: config)
+
+        if let outputUID = request.setOutput, let dev = HAL.device(forUID: outputUID) {
+            _ = HAL.setDefaultOutput(dev)
+        }
+        if let inputUID = request.setInput, let dev = HAL.device(forUID: inputUID) {
+            if HAL.isBluetooth(dev), next.micLock { next.micLock = false }
+            if !HAL.isVirtualMic(dev) { preferredPhysicalMicUID = inputUID }
+            if !(next.dictationMute && isMicDriverInstalled() && HAL.micPermission() == .granted) {
+                _ = HAL.setDefaultInput(dev)
+            }
+        }
+        if let volume = request.setOutputVolume, let out = HAL.defaultDevice(input: false) {
+            HAL.setOutputVolume(volume, of: out)
+            if volume > 0, HAL.isOutputMuted(out) == true { HAL.setOutputMuted(false, of: out) }
+        }
+        if let muted = request.setOutputMuted, let out = HAL.defaultDevice(input: false) {
+            HAL.setOutputMuted(muted, of: out)
+        }
+
         if next != config {
             config = next
             retryAfter = 0
@@ -74,6 +95,13 @@ final class Agent {
             } catch {
                 log.error("Saving settings failed: \(error.localizedDescription, privacy: .public)")
             }
+        }
+        if let update = request.setAppVolume {
+            let key = AppIdentity.normalize(update.app)
+            if let entry = config.appVolumes[key] {
+                perAppMixer.setGainIfRunning(entry.muted ? 0 : Float32(entry.volume), for: key)
+            }
+            askForPermission()
         }
         if let openAtLogin = request.openAtLogin { setOpenAtLogin(openAtLogin) }
         if request.mode != nil, config.mode != .off { askForPermission() }
@@ -91,16 +119,51 @@ final class Agent {
     }
 
     func status() -> Status {
-        Status(version: Self.version, mode: config.mode, micLock: config.micLock,
-               menuIcon: config.menuIcon, openAtLogin: SMAppService.mainApp.status == .enabled,
-               permission: PrivateAPI.permission(), protecting: engine.target != nil,
-               callApps: Array(Set(callers.map(\.bundleID))).sorted(),
-               output: HAL.name(HAL.defaultDevice(input: false)), input: HAL.name(HAL.defaultDevice(input: true)),
-               skips: Int(engine.dropouts.skips), gaps: Int(engine.dropouts.gaps), error: error,
-               dictationMute: config.dictationMute, micDriverInstalled: isMicDriverInstalled(),
-               micPermission: HAL.micPermission(),
-               dictationMuting: micGate.target != nil && micGate.isMuted,
-               dictationError: dictationError)
+        let defaultOut = HAL.defaultDevice(input: false)
+        let defaultIn = HAL.defaultDevice(input: true)
+        return Status(
+            version: Self.version, mode: config.mode, micLock: config.micLock,
+            menuIcon: config.menuIcon, openAtLogin: SMAppService.mainApp.status == .enabled,
+            permission: PrivateAPI.permission(), protecting: engine.target != nil,
+            callApps: Array(Set(callers.map(\.bundleID))).sorted(),
+            output: HAL.name(defaultOut), input: HAL.name(defaultIn),
+            skips: Int(engine.dropouts.skips), gaps: Int(engine.dropouts.gaps), error: error,
+            dictationMute: config.dictationMute, micDriverInstalled: isMicDriverInstalled(),
+            micPermission: HAL.micPermission(),
+            dictationMuting: micGate.target != nil && micGate.isMuted,
+            dictationError: dictationError,
+            outputVolume: defaultOut.flatMap(HAL.outputVolume(of:)),
+            outputMuted: defaultOut.flatMap(HAL.isOutputMuted),
+            apps: appAudioStates(),
+            outputs: HAL.outputDevices(),
+            inputs: HAL.inputDevices()
+        )
+    }
+
+    var activePhysicalMicUID: String? {
+        resolvePhysicalMic().flatMap(HAL.uid)
+    }
+
+    private func appAudioStates() -> [AppAudioState] {
+        let grouped = AppIdentity.groupedProcesses(in: processes, ownPID: getpid())
+        var keys = Set(config.appVolumes.keys)
+        for (key, procs) in grouped where procs.contains(where: \.playingOutput) {
+            keys.insert(key)
+        }
+        return keys.map { key in
+            let playing = grouped[key]?.contains(where: \.playingOutput) ?? false
+            let saved = config.appVolumes[key]
+            return AppAudioState(
+                bundleID: key,
+                playing: playing,
+                volume: saved?.volume ?? 1.0,
+                muted: saved?.muted ?? false,
+                custom: saved != nil
+            )
+        }.sorted { lhs, rhs in
+            if lhs.playing != rhs.playing { return lhs.playing }
+            return lhs.bundleID < rhs.bundleID
+        }
     }
 
     private func askForPermission() {
@@ -125,9 +188,13 @@ final class Agent {
     }
 
     private func listenProcess(_ id: AudioObjectID) {
-        var address = HAL.address(kAudioProcessPropertyIsRunningInput)
-        AudioObjectAddPropertyListenerBlock(id, &address, .main) { [weak self] _, _ in
+        var inputAddress = HAL.address(kAudioProcessPropertyIsRunningInput)
+        AudioObjectAddPropertyListenerBlock(id, &inputAddress, .main) { [weak self] _, _ in
             self?.processInputChanged(id)
+        }
+        var outputAddress = HAL.address(kAudioProcessPropertyIsRunningOutput)
+        AudioObjectAddPropertyListenerBlock(id, &outputAddress, .main) { [weak self] _, _ in
+            self?.changed()
         }
     }
 
@@ -137,7 +204,8 @@ final class Agent {
            isDictationBundle(processes[index].bundleID) {
             let usesMic = (HAL.value(id, kAudioProcessPropertyIsRunningInput, default: UInt32(0)) ?? 0) != 0
             processes[index] = AudioProcess(objectID: id, pid: processes[index].pid,
-                                            bundleID: processes[index].bundleID, usesMicrophone: usesMic)
+                                            bundleID: processes[index].bundleID, usesMicrophone: usesMic,
+                                            playingOutput: processes[index].playingOutput)
             if let micDevice = HAL.device(forUID: HAL.virtualMicUID) {
                 updateDictationMute(micDevice: micDevice)
                 onUpdate?()
@@ -211,6 +279,9 @@ final class Agent {
         if routingVirtualMic, let micDevice = HAL.device(forUID: HAL.virtualMicUID) {
             checkCallersBypassingVirtualMic(micDevice: micDevice)
         }
+
+        reconcilePerAppMixer()
+
         let wanted = hold.shouldProtect(mode: config.mode, inCall: !callers.isEmpty, now: now())
         // Without permission macOS hands over silence while still muting the apps, so never start.
         guard wanted, PrivateAPI.permission() == .granted, let device = HAL.defaultDevice(input: false) else {
@@ -232,7 +303,8 @@ final class Agent {
             fail("macOS has not registered Quackless as an audio app yet")
             return
         }
-        excluded = Array(Set(excluded + [own])).sorted()
+        // Exclude apps owned by PerAppMixer so they are never played twice.
+        excluded = Array(Set(excluded + perAppMixer.tappedProcesses + [own])).sorted()
 
         let target = ReplayEngine.Target(
             device: device,
@@ -251,6 +323,27 @@ final class Agent {
             log.notice("Protection on, \(self.callers.count) call process(es), \(target.sampleRate) Hz")
         } catch {
             fail("\(error)")
+        }
+    }
+
+    private func reconcilePerAppMixer() {
+        guard PrivateAPI.permission() == .granted, let device = HAL.defaultDevice(input: false) else {
+            perAppMixer.stopAll()
+            return
+        }
+        let grouped = AppIdentity.groupedProcesses(in: processes, ownPID: getpid())
+        var desired: [PerAppMixer.Desired] = []
+        for (bundleID, entry) in config.appVolumes where !entry.isDefault {
+            guard let procs = grouped[bundleID], !procs.isEmpty else { continue }
+            desired.append(PerAppMixer.Desired(
+                bundleID: bundleID,
+                processes: procs.map(\.objectID).sorted(),
+                gain: entry.muted ? 0 : Float32(entry.volume)
+            ))
+        }
+        let rate = HAL.value(device, kAudioDevicePropertyNominalSampleRate, default: Float64(48_000)) ?? 48_000
+        if let mixerError = perAppMixer.sync(desired: desired, device: device, sampleRate: rate) {
+            log.error("Per-app mixer error: \(mixerError, privacy: .public)")
         }
     }
 

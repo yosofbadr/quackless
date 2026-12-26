@@ -218,4 +218,57 @@ final class CoreTests: XCTestCase {
                            error: nil, dictationMute: true, micDriverInstalled: true, micPermission: .granted)
         XCTAssertEqual(CLI.exitCode(for: Request(dictationMute: true), ready), 0)
     }
+
+    func testAppVolumeRequestsAndNormalization() throws {
+        var config = Config()
+        config = Request(setAppVolume: AppVolumeUpdate(app: "com.google.Chrome.helper", volume: 0.5)).apply(to: config)
+        XCTAssertEqual(config.appVolumes["com.google.Chrome"], AppVolume(volume: 0.5, muted: false))
+
+        config = Request(setAppVolume: AppVolumeUpdate(app: "com.google.Chrome", muted: true)).apply(to: config)
+        XCTAssertEqual(config.appVolumes["com.google.Chrome"], AppVolume(volume: 0.5, muted: true))
+
+        config = Request(setAppVolume: AppVolumeUpdate(app: "com.google.Chrome", volume: 1.0, muted: false)).apply(to: config)
+        XCTAssertNil(config.appVolumes["com.google.Chrome"], "Default volume/mute removes override")
+
+        config = Request(setAppVolume: AppVolumeUpdate(app: "com.example.music", volume: 9.0)).apply(to: config)
+        XCTAssertEqual(config.appVolumes["com.example.music"]?.volume, AppVolume.maxVolume)
+
+        config = Request(resetAppVolume: "com.example.music").apply(to: config)
+        XCTAssertTrue(config.appVolumes.isEmpty)
+
+        XCTAssertEqual(try CLI.parse(["volume", "com.example.music", "150%"]),
+                       .send(Request(setAppVolume: AppVolumeUpdate(app: "com.example.music", volume: 1.5)), json: false))
+        XCTAssertEqual(try CLI.parse(["volume", "com.example.music", "reset"]),
+                       .send(Request(resetAppVolume: "com.example.music"), json: false))
+        XCTAssertEqual(try CLI.parse(["mute", "com.example.music"]),
+                       .send(Request(setAppVolume: AppVolumeUpdate(app: "com.example.music", muted: true)), json: false))
+        XCTAssertEqual(try CLI.parse(["unmute", "com.example.music"]),
+                       .send(Request(setAppVolume: AppVolumeUpdate(app: "com.example.music", muted: false)), json: false))
+    }
+
+    func testSliderPositionRoundTripsAcrossUnityAndBoost() {
+        for v in [0.0, 0.5, 1.0, 2.0, 4.0] {
+            let pos = AppIdentity.sliderPosition(forVolume: v)
+            XCTAssertEqual(AppIdentity.volume(forSliderPosition: pos), v, accuracy: 0.0001)
+        }
+        XCTAssertEqual(AppIdentity.sliderPosition(forVolume: 1.0), AppIdentity.unitySliderPosition, accuracy: 0.0001)
+    }
+
+    func testVolumeRampAppliesBoostWithSoftClipping() {
+        var ramp = VolumeRamp(sampleRate: 1000, rampSeconds: 0.002, initialGain: 2.0)
+        let list = AudioBufferList.allocate(maximumBuffers: 1)
+        list.count = 1
+        let data = UnsafeMutablePointer<Float32>.allocate(capacity: 4)
+        defer { data.deallocate(); free(list.unsafeMutablePointer) }
+        data[0] = 0.2; data[1] = -0.2; data[2] = 0.8; data[3] = -0.8
+        list[0] = AudioBuffer(mNumberChannels: 2, mDataByteSize: 4 * 4, mData: data)
+
+        ramp.apply(target: 2.0, to: list)
+        XCTAssertEqual(data[0], 0.4, accuracy: 0.001)
+        XCTAssertEqual(data[1], -0.4, accuracy: 0.001)
+        XCTAssertLessThan(data[2], 1.0)
+        XCTAssertGreaterThan(data[2], 0.9)
+        XCTAssertGreaterThan(data[3], -1.0)
+        XCTAssertLessThan(data[3], -0.9)
+    }
 }

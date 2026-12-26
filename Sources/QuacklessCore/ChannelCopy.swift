@@ -102,3 +102,72 @@ public struct GainRamp: Sendable {
         gain = level
     }
 }
+
+/// Smoothly ramps arbitrary per-app gain (0.0...4.0) on the audio thread with soft-clipping
+/// above 0.9 so boosted audio does not harshly distort.
+public struct VolumeRamp: Sendable {
+    public private(set) var gain: Float32
+    public let step: Float32
+
+    public init(sampleRate: Double = 48_000, rampSeconds: Double = 0.015, initialGain: Float32 = 1) {
+        let frames = max(1, sampleRate * rampSeconds)
+        self.step = Float32(1.0 / frames)
+        self.gain = initialGain
+    }
+
+    public mutating func apply(target: Float32, to output: UnsafeMutableAudioBufferListPointer) {
+        let clampedTarget = max(0, min(Float32(AppVolume.maxVolume), target))
+        if abs(clampedTarget - 1) < 0.0005, abs(gain - 1) < 0.0005 {
+            gain = 1
+            return
+        }
+        if clampedTarget <= 0, gain <= 0 {
+            gain = 0
+            for buffer in output {
+                if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+            }
+            return
+        }
+        var frameCount = 0
+        for buffer in output {
+            let channels = max(1, Int(buffer.mNumberChannels))
+            let frames = Int(buffer.mDataByteSize) / (MemoryLayout<Float32>.size * channels)
+            if frames > frameCount { frameCount = frames }
+        }
+        guard frameCount > 0 else { return }
+        var level = gain
+        let rampRate = max(step, step * max(1, abs(clampedTarget - level)))
+        for frame in 0..<frameCount {
+            if level < clampedTarget {
+                level = min(clampedTarget, level + rampRate)
+            } else if level > clampedTarget {
+                level = max(clampedTarget, level - rampRate)
+            }
+            let needsLimiter = level > 1.0
+            for buffer in output {
+                guard let raw = buffer.mData else { continue }
+                let channels = max(1, Int(buffer.mNumberChannels))
+                let frames = Int(buffer.mDataByteSize) / (MemoryLayout<Float32>.size * channels)
+                guard frame < frames else { continue }
+                let samples = raw.assumingMemoryBound(to: Float32.self)
+                let base = frame * channels
+                for ch in 0..<channels {
+                    let scaled = samples[base + ch] * level
+                    samples[base + ch] = needsLimiter ? Self.softClip(scaled) : scaled
+                }
+            }
+        }
+        gain = level
+    }
+
+    @inline(__always)
+    public static func softClip(_ sample: Float32) -> Float32 {
+        let knee: Float32 = 0.9
+        let absVal = abs(sample)
+        guard absVal > knee else { return sample }
+        let excess = absVal - knee
+        let headroom: Float32 = 1.0 - knee
+        let compressed = knee + headroom * (excess / (excess + headroom))
+        return sample < 0 ? -compressed : compressed
+    }
+}

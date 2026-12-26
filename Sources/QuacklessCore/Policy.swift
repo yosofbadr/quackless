@@ -14,12 +14,58 @@ public struct AudioProcess: Equatable, Sendable {
     public let pid: Int32
     public let bundleID: String
     public let usesMicrophone: Bool
+    public let playingOutput: Bool
 
-    public init(objectID: UInt32, pid: Int32, bundleID: String, usesMicrophone: Bool) {
+    public init(objectID: UInt32, pid: Int32, bundleID: String, usesMicrophone: Bool, playingOutput: Bool = false) {
         self.objectID = objectID
         self.pid = pid
         self.bundleID = bundleID
         self.usesMicrophone = usesMicrophone
+        self.playingOutput = playingOutput
+    }
+}
+
+/// Groups multi-process apps (such as browser helpers) under one app identifier and maps
+/// piecewise volume slider positions (0..0.65 -> 0%..100%, 0.65..1.0 -> 100%..400%).
+public enum AppIdentity {
+    public static let unitySliderPosition: Double = 0.65
+
+    public static func normalize(_ bundleID: String) -> String {
+        let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let range = trimmed.range(of: ".helper", options: .caseInsensitive) {
+            return String(trimmed[..<range.lowerBound])
+        }
+        return trimmed
+    }
+
+    public static func sliderPosition(forVolume volume: Double) -> Double {
+        let clamped = AppVolume.clamp(volume)
+        if clamped <= 1.0 {
+            return clamped * unitySliderPosition
+        }
+        let boostFraction = (clamped - 1.0) / (AppVolume.maxVolume - 1.0)
+        return unitySliderPosition + boostFraction * (1.0 - unitySliderPosition)
+    }
+
+    public static func volume(forSliderPosition position: Double) -> Double {
+        let clamped = min(1.0, max(0.0, position))
+        if clamped <= unitySliderPosition {
+            return clamped / unitySliderPosition
+        }
+        let boostFraction = (clamped - unitySliderPosition) / (1.0 - unitySliderPosition)
+        return 1.0 + boostFraction * (AppVolume.maxVolume - 1.0)
+    }
+
+    /// Groups running audio processes by normalized app ID for per-app mixing and UI display.
+    public static func groupedProcesses(in processes: [AudioProcess], ownPID: Int32) -> [String: [AudioProcess]] {
+        var grouped: [String: [AudioProcess]] = [:]
+        for process in processes where process.pid != ownPID {
+            let key = normalize(process.bundleID)
+            guard !key.isEmpty, !key.hasPrefix("io.github.yosofbadr.quackless") else { continue }
+            grouped[key, default: []].append(process)
+        }
+        return grouped
     }
 }
 
