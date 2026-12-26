@@ -33,6 +33,7 @@ public enum CallPolicy {
     public static let defaultIgnored = [
         "com.apple.CoreSpeech", "com.apple.corespeech", "com.apple.Siri", "com.apple.assistant",
         "com.apple.SpeechRecognitionCore", "com.apple.VoiceMemos", "com.apple.MediaRemoteUIService", "com.raycast.",
+        "com.superduper.superwhisper",
         "io.github.yosofbadr.quackless",
     ]
 
@@ -44,6 +45,42 @@ public enum CallPolicy {
             }
             .sorted { $0.objectID < $1.objectID }
     }
+}
+
+public enum DictationPolicy {
+    /// Bundle ID prefixes that trigger call-microphone muting while active.
+    public static let defaultApps = [
+        "com.superduper.superwhisper",
+        "com.apple.SpeechRecognitionCore",
+    ]
+
+    public static func activeApps(in processes: [AudioProcess], ownPID: Int32, apps: [String]) -> [AudioProcess] {
+        processes
+            .filter { process in
+                process.usesMicrophone && process.pid != ownPID && !process.bundleID.isEmpty
+                    && apps.contains { process.bundleID.hasPrefix($0) }
+            }
+            .sorted { $0.objectID < $1.objectID }
+    }
+}
+
+/// Mutes immediately when dictation starts and holds briefly after it ends so the tail of a word does not leak.
+public struct DictationGate: Sendable {
+    public let releaseHold: TimeInterval
+    private var lastDictating: TimeInterval?
+
+    public init(releaseHold: TimeInterval = 0.15) { self.releaseHold = releaseHold }
+
+    public mutating func shouldMute(dictating: Bool, now: TimeInterval) -> Bool {
+        if dictating {
+            lastDictating = now
+            return true
+        }
+        guard let lastDictating else { return false }
+        return now - lastDictating < releaseHold
+    }
+
+    public mutating func reset() { lastDictating = nil }
 }
 
 /// Decides when protection that has not started counts as broken. macOS starts it only once another app plays

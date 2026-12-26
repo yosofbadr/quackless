@@ -12,11 +12,20 @@ setup:
 dev:
     ./scripts/install.sh
 
+# Install the Quackless Microphone HAL driver (requires sudo and restarts coreaudiod)
+install-driver:
+    ./scripts/install-driver.sh
+
+# Remove the Quackless Microphone HAL driver (requires sudo and restarts coreaudiod)
+uninstall-driver:
+    ./scripts/uninstall-driver.sh
+
 # Run the Raycast extension in development mode
 raycast-dev:
     cd raycast && npm run dev
 
-# Run every check: the Swift tests, then the extension's tests, types, lint and build
+# Run every check: the HAL driver build, Swift tests, then the extension's tests, types, lint and build
 check:
+    ./scripts/build-driver.sh
     swift test
     cd raycast && node --test tests/ && npm run typecheck && npm run lint && npm run build

@@ -13,6 +13,7 @@ Quackless sits in your menu bar and starts by itself when an app uses your micro
 - **During Calls** protects your sound while you're on a call.
 - **Always** covers the first few seconds of a call too.
 - **Lock to Mac Microphone** stops Bluetooth headphones switching to muffled call sound.
+- **Mute Calls While Dictating** silences other apps' microphone input while you dictate (uses the optional virtual mic driver; install with `just install-driver`).
 
 There is also a [Raycast extension](raycast), a `quackless` command and a [skill for coding agents](skills/quackless). Run `quackless help` to see what the command can do.
 

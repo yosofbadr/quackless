@@ -24,6 +24,14 @@ test("summary tells working, idle and blocked apart", () => {
   for (const permission of ["denied", "undecided", "unavailable"] as const)
     assert.equal(summarize({ ...base, permission }).tone, "problem");
   assert.equal(summarize({ ...base, error: "Broken" }).tone, "problem");
+  assert.deepEqual(summarize({ ...base, dictationMute: true, dictationMuting: true }), {
+    title: "Muting call while dictating",
+    tone: "good",
+  });
+  assert.deepEqual(summarize({ ...base, dictationMute: true, dictationError: "Driver missing" }), {
+    title: "Driver missing",
+    tone: "problem",
+  });
 });
 
 test("client sends a request, reads split replies and opens the app when it is not running", async () => {

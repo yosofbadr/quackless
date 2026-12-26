@@ -3,6 +3,8 @@ import type { Status } from "./agent";
 export type Tone = "good" | "idle" | "problem";
 
 export function summarize(status: Status): { title: string; tone: Tone } {
+  if (status.dictationMute && status.dictationError) return { title: status.dictationError, tone: "problem" };
+  if (status.dictationMuting) return { title: "Muting call while dictating", tone: "good" };
   if (status.mode === "off") return { title: "Protection is off", tone: "idle" };
   if (status.permission === "undecided") return { title: "Allow audio recording to finish setup", tone: "problem" };
   if (status.permission === "denied") return { title: "Audio recording is not allowed", tone: "problem" };

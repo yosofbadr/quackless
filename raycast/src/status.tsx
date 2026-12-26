@@ -150,6 +150,20 @@ export default function Command() {
                 </ActionPanel>
               }
             />
+            <List.Item
+              icon={data.dictationMute ? TONES.good : Icon.Circle}
+              title="Mute Calls While Dictating"
+              subtitle={data.dictationError ?? "Silences other apps automatically when a dictation app records"}
+              actions={
+                <ActionPanel>
+                  <Action
+                    title={data.dictationMute ? "Disable Dictation Mute" : "Enable Dictation Mute"}
+                    icon={Icon.MicrophoneDisabled}
+                    onAction={() => change({ dictationMute: !data.dictationMute })}
+                  />
+                </ActionPanel>
+              }
+            />
           </List.Section>
           <List.Section title="App">
             <List.Item

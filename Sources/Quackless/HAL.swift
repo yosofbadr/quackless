@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreAudio
 import Foundation
 import QuacklessCore
@@ -14,6 +15,10 @@ func check(_ status: OSStatus, _ step: String) throws {
 
 enum HAL {
     static let system = AudioObjectID(kAudioObjectSystemObject)
+    static let virtualMicUID = "io.github.yosofbadr.quackless.mic"
+    static let virtualFeedUID = "io.github.yosofbadr.quackless.mic.feed"
+    /// Custom property on Quackless Microphone (`'qmut'`) to mute non-exempt clients during dictation.
+    static let externalMuteSelector: AudioObjectPropertySelector = 0x716D7574
 
     static func address(_ selector: AudioObjectPropertySelector,
                         _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
@@ -61,6 +66,42 @@ enum HAL {
     }
 
     static func name(_ device: AudioObjectID?) -> String? { device.flatMap { string($0, kAudioObjectPropertyName) } }
+    static func uid(_ device: AudioObjectID) -> String? { string(device, kAudioDevicePropertyDeviceUID) }
+
+    /// Finds a device by UID, including hidden devices omitted from `kAudioHardwarePropertyDevices`.
+    static func device(forUID uid: String) -> AudioObjectID? {
+        var address = address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var cfUID = uid as CFString
+        var device = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafeMutablePointer(to: &cfUID) { ptr in
+            AudioObjectGetPropertyData(system, &address, UInt32(MemoryLayout<CFString>.size), ptr, &size, &device)
+        }
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
+    }
+
+    static func isVirtualMic(_ device: AudioObjectID) -> Bool {
+        guard let id = uid(device) else { return false }
+        return id == virtualMicUID || id == virtualFeedUID
+    }
+
+    static func isRunningSomewhere(_ device: AudioObjectID) -> Bool {
+        value(device, kAudioDevicePropertyDeviceIsRunningSomewhere, default: UInt32(0)) == 1
+    }
+
+    static func inputDevices(of process: AudioObjectID) -> [AudioObjectID] {
+        objects(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput)
+    }
+
+    @discardableResult
+    static func setVirtualMicExternalMute(_ device: AudioObjectID, muted: Bool) -> OSStatus {
+        var address = address(externalMuteSelector)
+        var value = Unmanaged.passUnretained(muted ? kCFBooleanTrue! : kCFBooleanFalse!)
+        return withUnsafePointer(to: &value) { ptr in
+            AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Unmanaged<CFBoolean>>.size), ptr)
+        }
+    }
+
     static func transport(_ device: AudioObjectID) -> UInt32 {
         value(device, kAudioDevicePropertyTransportType, default: UInt32(0)) ?? 0
     }
@@ -74,6 +115,26 @@ enum HAL {
             transport($0) == kAudioDeviceTransportTypeBuiltIn
                 && !objects($0, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty
         }
+    }
+
+    static func firstPhysicalMicrophone() -> AudioObjectID? {
+        if let builtIn = builtInMicrophone() { return builtIn }
+        return objects(system, kAudioHardwarePropertyDevices).first {
+            !isVirtualMic($0) && !objects($0, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty
+        }
+    }
+
+    static func micPermission() -> Permission {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return .granted
+        case .denied, .restricted: return .denied
+        case .notDetermined: return .undecided
+        @unknown default: return .unavailable
+        }
+    }
+
+    static func requestMicPermission(_ done: @escaping (Bool) -> Void) {
+        AVCaptureDevice.requestAccess(for: .audio, completionHandler: done)
     }
 
     static func isPlaying(_ process: AudioObjectID, on device: AudioObjectID) -> Bool {

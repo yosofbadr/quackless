@@ -18,6 +18,11 @@ export interface Status {
   output?: string;
   input?: string;
   error?: string;
+  dictationMute?: boolean;
+  micDriverInstalled?: boolean;
+  micPermission?: "granted" | "denied" | "undecided" | "unavailable";
+  dictationMuting?: boolean;
+  dictationError?: string;
 }
 
 export class NotRunningError extends Error {
@@ -36,7 +41,7 @@ function socketPath() {
   return join(process.env.QUACKLESS_HOME ?? join(homedir(), "Library/Application Support/Quackless"), "agent.sock");
 }
 
-type Request = { mode?: Mode; micLock?: boolean; menuIcon?: boolean; openAtLogin?: boolean };
+type Request = { mode?: Mode; micLock?: boolean; menuIcon?: boolean; dictationMute?: boolean; openAtLogin?: boolean };
 
 /** Checks every field the commands read. Another version of the app may answer in a different shape. */
 function isStatus(value: unknown): value is Status {

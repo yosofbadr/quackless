@@ -42,6 +42,12 @@ final class MenuBar: NSObject, NSMenuDelegate {
         if status.mode != .off, status.permission == .denied || status.permission == .undecided {
             add(to: menu, "Open Privacy Settings…", #selector(openPrivacySettings))
         }
+        if status.dictationMute, status.micPermission == .denied || status.micPermission == .undecided {
+            add(to: menu, "Open Microphone Privacy Settings…", #selector(openMicPrivacySettings))
+        }
+        if status.dictationMute, let dictationError = status.dictationError {
+            menu.addItem(withTitle: dictationError, action: nil, keyEquivalent: "").isEnabled = false
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Keep Other Apps at Full Volume", action: nil, keyEquivalent: "").isEnabled = false
         add(to: menu, "During Calls", #selector(useCalls), on: status.mode == .calls)
@@ -49,6 +55,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         add(to: menu, "Off", #selector(useOff), on: status.mode == .off)
         menu.addItem(.separator())
         add(to: menu, "Lock to Mac Microphone", #selector(toggleMicLock), on: status.micLock)
+        add(to: menu, "Mute Calls While Dictating", #selector(toggleDictationMute), on: status.dictationMute)
         add(to: menu, "Open at Login", #selector(toggleLogin), on: status.openAtLogin)
         add(to: menu, "Hide Menu Bar Icon", #selector(hideIcon)).toolTip = "Open Quackless again to bring it back"
         menu.addItem(.separator())
@@ -65,7 +72,18 @@ final class MenuBar: NSObject, NSMenuDelegate {
 
     /// No icon means there is a problem, which the menu bar shows as a warning triangle.
     private func summary(_ status: Status) -> (title: String, icon: QuacklessIcon?) {
-        if status.mode == .off { return ("Protection Is Off", .off) }
+        if status.dictationMute {
+            if !status.micDriverInstalled { return ("Quackless Microphone Driver Is Not Installed", nil) }
+            if status.micPermission == .denied || status.micPermission == .undecided {
+                return ("Microphone Access Is Not Allowed", nil)
+            }
+            if let dictationError = status.dictationError { return (dictationError, nil) }
+            if status.dictationMuting { return ("Muting Call While Dictating", .protecting) }
+        }
+        if status.mode == .off {
+            return (status.dictationMute ? "Ready to Mute Calls While Dictating" : "Protection Is Off",
+                    status.dictationMute ? .ready : .off)
+        }
         switch status.permission {
         case .granted: break
         case .undecided, .denied: return ("Audio Recording Is Not Allowed", nil)
@@ -92,10 +110,14 @@ final class MenuBar: NSObject, NSMenuDelegate {
     @objc private func useAlways() { _ = agent.handle(Request(mode: .always)) }
     @objc private func useOff() { _ = agent.handle(Request(mode: .off)) }
     @objc private func toggleMicLock() { _ = agent.handle(Request(micLock: !agent.status().micLock)) }
+    @objc private func toggleDictationMute() { _ = agent.handle(Request(dictationMute: !agent.status().dictationMute)) }
     @objc private func toggleLogin() { _ = agent.handle(Request(openAtLogin: !agent.status().openAtLogin)) }
     @objc private func hideIcon() { _ = agent.handle(Request(menuIcon: false)) }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func openPrivacySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
+    }
+    @objc private func openMicPrivacySettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
     }
 }

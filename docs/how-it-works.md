@@ -27,3 +27,15 @@ If you hide the icon, open Quackless again to bring it back.
 ## The command
 
 `quackless` only sends requests to the app, so your terminal needs no audio permission. Add `--json` to any command to get the state as one JSON object.
+
+## Mute calls while dictating
+
+macOS allows multiple apps to read the same microphone at once, so dictating while on a call normally broadcasts your dictation to everyone on the call.
+
+When **Mute Calls While Dictating** is enabled (and `QuacklessMic.driver` is installed in `/Library/Audio/Plug-Ins/HAL/`):
+
+1. Quackless sets **Quackless Microphone** (mono, 48 kHz) as macOS Default Input so call apps read from it. Keep your dictation app (such as Superwhisper) set to your physical Mac microphone.
+2. When a call app opens Quackless Microphone, Quackless bridges your physical microphone into the driver's hidden feed device with no hardware resampling at 48 kHz. Outside calls, the bridge stays off so your microphone stays idle.
+3. Quackless watches CoreAudio's `kAudioProcessPropertyIsRunningInput` for dictation apps (defaults: Superwhisper and macOS Dictation; add more bundle ID prefixes via `dictationApps` in `config.json`). While a dictation app is recording, `QuacklessMic.driver` fades `ReadInput` directly to silence over 10 ms and holds for 150 ms after release, so even `VoiceProcessingIO` apps (WhatsApp, FaceTime, Zoom, Meet) are muted cleanly.
+4. If a dictation app is set to Quackless Microphone (or an active call app bypasses Quackless Microphone), Quackless warns you immediately so neither breaks silently.
+5. Disabling the setting or quitting Quackless restores your physical microphone as macOS Default Input.

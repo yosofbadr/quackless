@@ -151,4 +151,71 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(replay([(2, [1, 2])], first: 0, outputs: [(2, 2)]), [[1, 2, 0, 0]])
         XCTAssertEqual(replay([], first: 0, outputs: [(2, 1)]), [[0, 0]])
     }
+
+    func testDictationAppsAreDetectedAndExcludedFromCallers() {
+        let all = [process(1, "com.superduper.superwhisper", mic: true),
+                   process(2, "net.whatsapp.WhatsApp", mic: true),
+                   process(3, "com.example.dictate", mic: true),
+                   process(4, "com.superduper.superwhisper", mic: false)]
+        let callers = CallPolicy.callers(in: all, ownPID: 99, ignored: CallPolicy.defaultIgnored + ["com.example.dictate"])
+        XCTAssertEqual(callers.map(\.objectID), [2])
+        let active = DictationPolicy.activeApps(in: all, ownPID: 99, apps: DictationPolicy.defaultApps + ["com.example.dictate"])
+        XCTAssertEqual(active.map(\.objectID), [1, 3])
+    }
+
+    func testDictationGateMutesImmediatelyAndHoldsBrieflyAfterRelease() {
+        var gate = DictationGate(releaseHold: 0.25)
+        XCTAssertFalse(gate.shouldMute(dictating: false, now: 0))
+        XCTAssertTrue(gate.shouldMute(dictating: true, now: 1.0))
+        XCTAssertTrue(gate.shouldMute(dictating: false, now: 1.20))
+        XCTAssertFalse(gate.shouldMute(dictating: false, now: 1.25))
+        XCTAssertTrue(gate.shouldMute(dictating: true, now: 2.0))
+        gate.reset()
+        XCTAssertFalse(gate.shouldMute(dictating: false, now: 2.01))
+    }
+
+    func testGainRampFadesSmoothlyBetweenFullAndSilent() {
+        var ramp = GainRamp(sampleRate: 1000, rampSeconds: 0.004) // 4 frames
+        let list = AudioBufferList.allocate(maximumBuffers: 1)
+        list.count = 1
+        let data = UnsafeMutablePointer<Float32>.allocate(capacity: 8)
+        defer { data.deallocate(); free(list.unsafeMutablePointer) }
+        for i in 0..<8 { data[i] = 1 }
+        list[0] = AudioBuffer(mNumberChannels: 2, mDataByteSize: 8 * 4, mData: data)
+
+        ramp.apply(muted: true, to: list)
+        let fadedOut = Array(UnsafeBufferPointer(start: data, count: 8))
+        XCTAssertEqual(fadedOut, [0.75, 0.75, 0.5, 0.5, 0.25, 0.25, 0.0, 0.0])
+        XCTAssertEqual(ramp.gain, 0)
+
+        for i in 0..<8 { data[i] = 1 }
+        ramp.apply(muted: true, to: list)
+        XCTAssertEqual(Array(UnsafeBufferPointer(start: data, count: 8)), [Float32](repeating: 0, count: 8))
+
+        for i in 0..<8 { data[i] = 1 }
+        ramp.apply(muted: false, to: list)
+        let fadedIn = Array(UnsafeBufferPointer(start: data, count: 8))
+        XCTAssertEqual(fadedIn, [0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1.0, 1.0])
+        XCTAssertEqual(ramp.gain, 1)
+    }
+
+    func testDictationCommandsAndExitCodes() throws {
+        XCTAssertEqual(try CLI.parse(["dictation-mute"]), .send(Request(dictationMute: true), json: false))
+        XCTAssertEqual(try CLI.parse(["dictation-unmute", "--json"]), .send(Request(dictationMute: false), json: true))
+
+        let noDriver = Status(version: "", mode: .off, micLock: false, menuIcon: true, openAtLogin: false,
+                              permission: .undecided, protecting: false, callApps: [], output: nil, input: nil,
+                              error: nil, dictationMute: true, micDriverInstalled: false, micPermission: .granted)
+        XCTAssertEqual(CLI.exitCode(for: Request(dictationMute: true), noDriver), 4)
+
+        let noMicPerm = Status(version: "", mode: .off, micLock: false, menuIcon: true, openAtLogin: false,
+                               permission: .undecided, protecting: false, callApps: [], output: nil, input: nil,
+                               error: nil, dictationMute: true, micDriverInstalled: true, micPermission: .denied)
+        XCTAssertEqual(CLI.exitCode(for: Request(dictationMute: true), noMicPerm), 4)
+
+        let ready = Status(version: "", mode: .off, micLock: false, menuIcon: true, openAtLogin: false,
+                           permission: .undecided, protecting: false, callApps: [], output: nil, input: nil,
+                           error: nil, dictationMute: true, micDriverInstalled: true, micPermission: .granted)
+        XCTAssertEqual(CLI.exitCode(for: Request(dictationMute: true), ready), 0)
+    }
 }

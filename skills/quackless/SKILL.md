@@ -1,6 +1,6 @@
 ---
 name: quackless
-description: Control Quackless, the macOS app that keeps other apps at full volume during calls, with its `quackless` CLI. Use when the user asks to check or change call volume protection or the Mac microphone lock.
+description: Control Quackless, the macOS app that keeps other apps at full volume during calls and mutes calls while dictating, with its `quackless` CLI. Use when the user asks to check or change call volume protection, the Mac microphone lock, or dictation muting.
 ---
 
 Run `quackless help` for the commands and exit codes. The text comes from the installed version, so it matches what that version can do.

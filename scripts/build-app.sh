@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 read -ra flags <<<"-c release ${SWIFT_FLAGS:-}"
+"$PWD/scripts/build-driver.sh"
 swift build "${flags[@]}"
 app=build/Quackless.app
 rm -rf "$app"
@@ -13,7 +14,8 @@ cp "$bin/Quackless" "$app/Contents/MacOS/"
 cp "$bin/quackless-cli" "$app/Contents/Helpers/quackless"
 cp Info.plist "$app/Contents/"
 cp AppIcon.icns "$app/Contents/Resources/"
+cp -R build/QuacklessMic.driver "$app/Contents/Resources/"
 codesign --force --options runtime --identifier io.github.yosofbadr.quackless.cli --sign "${SIGN_IDENTITY:--}" "$app/Contents/Helpers/quackless"
-codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$app"
+codesign --force --options runtime --entitlements Entitlements.plist --sign "${SIGN_IDENTITY:--}" "$app"
 codesign --verify --strict --deep "$app"
 echo "Built $PWD/$app"
