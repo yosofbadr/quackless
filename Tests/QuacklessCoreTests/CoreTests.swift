@@ -156,11 +156,28 @@ final class CoreTests: XCTestCase {
         let all = [process(1, "com.superduper.superwhisper", mic: true),
                    process(2, "net.whatsapp.WhatsApp", mic: true),
                    process(3, "com.example.dictate", mic: true),
-                   process(4, "com.superduper.superwhisper", mic: false)]
+                   process(4, "com.superduper.superwhisper", mic: false),
+                   process(5, "com.electron.wispr-flow", mic: true),
+                   process(6, "com.goodsnooze.macwhisper", mic: true)]
         let callers = CallPolicy.callers(in: all, ownPID: 99, ignored: CallPolicy.defaultIgnored + ["com.example.dictate"])
         XCTAssertEqual(callers.map(\.objectID), [2])
         let active = DictationPolicy.activeApps(in: all, ownPID: 99, apps: DictationPolicy.defaultApps + ["com.example.dictate"])
-        XCTAssertEqual(active.map(\.objectID), [1, 3])
+        XCTAssertEqual(active.map(\.objectID), [1, 3, 5, 6])
+    }
+
+    func testCustomDictationAppAddRemoveAndCLI() throws {
+        var config = Config()
+        config = Request(addDictationApp: "com.example.VoiceTool.helper").apply(to: config)
+        XCTAssertEqual(config.dictationApps, ["com.example.VoiceTool"])
+        config = Request(addDictationApp: "com.example.voicetool").apply(to: config)
+        XCTAssertEqual(config.dictationApps, ["com.example.VoiceTool"], "Deduplicates case-insensitively")
+        config = Request(removeDictationApp: "com.example.voicetool").apply(to: config)
+        XCTAssertTrue(config.dictationApps.isEmpty)
+
+        XCTAssertEqual(try CLI.parse(["dictation-app", "add", "com.example.voice"]),
+                       .send(Request(addDictationApp: "com.example.voice"), json: false))
+        XCTAssertEqual(try CLI.parse(["dictation-app", "remove", "com.example.voice"]),
+                       .send(Request(removeDictationApp: "com.example.voice"), json: false))
     }
 
     func testDictationGateMutesImmediatelyAndHoldsBrieflyAfterRelease() {

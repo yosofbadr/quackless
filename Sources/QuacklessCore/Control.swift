@@ -118,12 +118,15 @@ public struct Request: Codable, Equatable, Sendable {
     public var setInput: String?
     public var setOutputVolume: Double?
     public var setOutputMuted: Bool?
+    public var addDictationApp: String?
+    public var removeDictationApp: String?
 
     public init(mode: Mode? = nil, micLock: Bool? = nil, menuIcon: Bool? = nil,
                 dictationMute: Bool? = nil, openAtLogin: Bool? = nil,
                 setAppVolume: AppVolumeUpdate? = nil, resetAppVolume: String? = nil,
                 setOutput: String? = nil, setInput: String? = nil,
-                setOutputVolume: Double? = nil, setOutputMuted: Bool? = nil) {
+                setOutputVolume: Double? = nil, setOutputMuted: Bool? = nil,
+                addDictationApp: String? = nil, removeDictationApp: String? = nil) {
         self.mode = mode
         self.micLock = micLock
         self.menuIcon = menuIcon
@@ -135,6 +138,8 @@ public struct Request: Codable, Equatable, Sendable {
         self.setInput = setInput
         self.setOutputVolume = setOutputVolume
         self.setOutputMuted = setOutputMuted
+        self.addDictationApp = addDictationApp
+        self.removeDictationApp = removeDictationApp
     }
 
     public func apply(to config: Config) -> Config {
@@ -143,6 +148,17 @@ public struct Request: Codable, Equatable, Sendable {
         if let micLock { next.micLock = micLock }
         if let menuIcon { next.menuIcon = menuIcon }
         if let dictationMute { next.dictationMute = dictationMute }
+        if let add = addDictationApp {
+            let key = AppIdentity.normalize(add)
+            if !key.isEmpty, !next.dictationApps.contains(where: { $0.caseInsensitiveCompare(key) == .orderedSame }) {
+                next.dictationApps.append(key)
+                next.dictationApps.sort()
+            }
+        }
+        if let remove = removeDictationApp {
+            let key = AppIdentity.normalize(remove)
+            next.dictationApps.removeAll { $0.caseInsensitiveCompare(key) == .orderedSame }
+        }
         if let resetAppVolume {
             let key = AppIdentity.normalize(resetAppVolume)
             next.appVolumes.removeValue(forKey: key)
@@ -186,6 +202,7 @@ public struct Status: Codable, Equatable, Sendable {
     public var micPermission: Permission
     public var dictationMuting: Bool
     public var dictationError: String?
+    public var dictationApps: [String]
     public var outputVolume: Double?
     public var outputMuted: Bool?
     public var apps: [AppAudioState]
@@ -197,7 +214,8 @@ public struct Status: Codable, Equatable, Sendable {
                 callApps: [String], output: String?, input: String?, skips: Int = 0, gaps: Int = 0, error: String?,
                 dictationMute: Bool = false, micDriverInstalled: Bool = false,
                 micPermission: Permission = .undecided, dictationMuting: Bool = false,
-                dictationError: String? = nil, outputVolume: Double? = nil, outputMuted: Bool? = nil,
+                dictationError: String? = nil, dictationApps: [String] = [],
+                outputVolume: Double? = nil, outputMuted: Bool? = nil,
                 apps: [AppAudioState] = [], outputs: [AudioDeviceInfo] = [], inputs: [AudioDeviceInfo] = []) {
         self.version = version
         self.mode = mode
@@ -217,6 +235,7 @@ public struct Status: Codable, Equatable, Sendable {
         self.micPermission = micPermission
         self.dictationMuting = dictationMuting
         self.dictationError = dictationError
+        self.dictationApps = dictationApps
         self.outputVolume = outputVolume
         self.outputMuted = outputMuted
         self.apps = apps

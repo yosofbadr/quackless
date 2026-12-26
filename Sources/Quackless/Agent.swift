@@ -132,6 +132,7 @@ final class Agent {
             micPermission: HAL.micPermission(),
             dictationMuting: micGate.target != nil && micGate.isMuted,
             dictationError: dictationError,
+            dictationApps: config.dictationApps,
             outputVolume: defaultOut.flatMap(HAL.outputVolume(of:)),
             outputMuted: defaultOut.flatMap(HAL.isOutputMuted),
             apps: appAudioStates(),
@@ -356,7 +357,7 @@ final class Agent {
     }
 
     private func isDictationBundle(_ bundleID: String) -> Bool {
-        !bundleID.isEmpty && dictationPrefixes().contains { bundleID.hasPrefix($0) }
+        DictationPolicy.matches(bundleID, prefixes: dictationPrefixes())
     }
 
     private func resolvePhysicalMic() -> AudioObjectID? {

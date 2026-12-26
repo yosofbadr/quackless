@@ -23,6 +23,8 @@ public enum CLI {
       mic-unlock             Stop doing that
       dictation-mute         Mute calls automatically while dictating
       dictation-unmute       Stop doing that
+      dictation-app add <id> Add a custom dictation app bundle ID
+      dictation-app remove <id> Remove a custom dictation app bundle ID
       volume <app> <%|reset> Set an app's volume (0-400) or reset it to 100%
       mute <app>             Mute one app
       unmute <app>           Unmute one app
@@ -72,6 +74,15 @@ public enum CLI {
         case "unmute":
             guard words.count == 2 else { throw UsageError(message: "Usage: quackless unmute <bundle-id>") }
             request = Request(setAppVolume: AppVolumeUpdate(app: words[1], muted: false))
+        case "dictation-app":
+            guard words.count == 3 else {
+                throw UsageError(message: "Usage: quackless dictation-app <add|remove> <bundle-id>")
+            }
+            switch words[1] {
+            case "add": request = Request(addDictationApp: words[2])
+            case "remove": request = Request(removeDictationApp: words[2])
+            default: throw UsageError(message: "Usage: quackless dictation-app <add|remove> <bundle-id>")
+            }
         default:
             guard words.count == 1 else { throw UsageError(message: "Unexpected argument: \(words[1])") }
             switch command {

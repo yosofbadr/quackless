@@ -1,6 +1,7 @@
 import AppKit
 import QuacklessCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class MenuBarModel: ObservableObject {
@@ -69,6 +70,21 @@ final class MenuBarModel: ObservableObject {
 
     func openMicPrivacySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+    }
+
+    func pickDictationApp() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a Dictation App"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.application]
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url,
+           let bundleID = Bundle(url: url)?.bundleIdentifier {
+            send(Request(addDictationApp: bundleID))
+        }
     }
 
     func quit() {
@@ -326,13 +342,52 @@ struct PopoverView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Mute Calls While Dictating")
                         .font(.system(size: 12))
-                    Text(status.dictationMuting ? "Muting calls now" : "Silences calls when Superwhisper records")
+                    Text(status.dictationMuting ? "Muting calls now" : "Silences calls while a dictation app records")
                         .font(.system(size: 10))
                         .foregroundStyle(status.dictationMuting ? .green : .secondary)
                 }
             }
             .toggleStyle(.switch)
             .controlSize(.mini)
+
+            if status.dictationMute {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Built-in: Superwhisper, Wispr Flow, MacWhisper, VoiceInk, Spokenly & more")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 6)
+                        Button("Add App…") { model.pickDictationApp() }
+                            .controlSize(.mini)
+                    }
+                    if !status.dictationApps.isEmpty {
+                        ForEach(status.dictationApps, id: \.self) { bundleID in
+                            HStack(spacing: 6) {
+                                Image(nsImage: model.appIcon(for: bundleID))
+                                    .resizable()
+                                    .frame(width: 14, height: 14)
+                                Text(model.appName(for: bundleID))
+                                    .font(.system(size: 11))
+                                    .lineLimit(1)
+                                Spacer()
+                                Button {
+                                    model.send(Request(removeDictationApp: bundleID))
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
     }
 

@@ -78,33 +78,50 @@ public enum CallPolicy {
     /// Bundle ID prefixes that use the microphone without being a call.
     public static let defaultIgnored = [
         "com.apple.CoreSpeech", "com.apple.corespeech", "com.apple.Siri", "com.apple.assistant",
-        "com.apple.SpeechRecognitionCore", "com.apple.VoiceMemos", "com.apple.MediaRemoteUIService", "com.raycast.",
-        "com.superduper.superwhisper",
+        "com.apple.VoiceMemos", "com.apple.MediaRemoteUIService", "com.raycast.",
         "io.github.yosofbadr.quackless",
-    ]
+    ] + DictationPolicy.defaultApps
 
     public static func callers(in processes: [AudioProcess], ownPID: Int32, ignored: [String]) -> [AudioProcess] {
-        processes
+        let prefixes = ignored.map { $0.lowercased() }
+        return processes
             .filter { process in
-                process.usesMicrophone && process.pid != ownPID
-                    && !ignored.contains { process.bundleID.hasPrefix($0) }
+                let lower = process.bundleID.lowercased()
+                return process.usesMicrophone && process.pid != ownPID
+                    && !prefixes.contains { lower.hasPrefix($0) }
             }
             .sorted { $0.objectID < $1.objectID }
     }
 }
 
 public enum DictationPolicy {
-    /// Bundle ID prefixes that trigger call-microphone muting while active.
+    /// Verified bundle ID prefixes for popular macOS dictation apps and built-in macOS Dictation.
     public static let defaultApps = [
         "com.superduper.superwhisper",
+        "com.electron.wispr-flow",
+        "com.wispr.flowapp",
+        "com.goodsnooze.MacWhisper",
+        "com.prakashjoshipax.VoiceInk",
+        "app.spokenly",
+        "com.electron.aqua-voice",
+        "com.seewillow.WillowMac",
+        "com.zeitalabs.jottleai",
+        "com.bradenwong.whispering",
+        "so.epicenter.whispering",
+        "com.pais.handy",
         "com.apple.SpeechRecognitionCore",
     ]
+
+    public static func matches(_ bundleID: String, prefixes: [String]) -> Bool {
+        let lower = bundleID.lowercased()
+        guard !lower.isEmpty else { return false }
+        return prefixes.contains { !$0.isEmpty && lower.hasPrefix($0.lowercased()) }
+    }
 
     public static func activeApps(in processes: [AudioProcess], ownPID: Int32, apps: [String]) -> [AudioProcess] {
         processes
             .filter { process in
-                process.usesMicrophone && process.pid != ownPID && !process.bundleID.isEmpty
-                    && apps.contains { process.bundleID.hasPrefix($0) }
+                process.usesMicrophone && process.pid != ownPID && matches(process.bundleID, prefixes: apps)
             }
             .sorted { $0.objectID < $1.objectID }
     }

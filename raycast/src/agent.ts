@@ -39,6 +39,7 @@ export interface Status {
   micPermission?: "granted" | "denied" | "undecided" | "unavailable";
   dictationMuting?: boolean;
   dictationError?: string;
+  dictationApps?: string[];
   outputVolume?: number;
   outputMuted?: boolean;
   apps?: AppAudioState[];
@@ -75,6 +76,8 @@ type Request = {
   setInput?: string;
   setOutputVolume?: number;
   setOutputMuted?: boolean;
+  addDictationApp?: string;
+  removeDictationApp?: string;
 };
 
 /** Checks every field the commands read. Another version of the app may answer in a different shape. */
