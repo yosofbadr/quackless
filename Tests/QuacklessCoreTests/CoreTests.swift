@@ -288,4 +288,19 @@ final class CoreTests: XCTestCase {
         XCTAssertGreaterThan(data[3], -1.0)
         XCTAssertLessThan(data[3], -0.9)
     }
+
+    func testBluetoothStereoPolicyRecoversStuckHFPRate() {
+        XCTAssertEqual(BluetoothStereoPolicy.recoverySampleRate(currentRate: 16_000, availableMaxRates: [16_000, 44_100]), 44_100)
+        XCTAssertEqual(BluetoothStereoPolicy.recoverySampleRate(currentRate: 24_000, availableMaxRates: [24_000, 48_000]), 48_000)
+        XCTAssertNil(BluetoothStereoPolicy.recoverySampleRate(currentRate: 44_100, availableMaxRates: [16_000, 44_100, 48_000]))
+        XCTAssertNil(BluetoothStereoPolicy.recoverySampleRate(currentRate: 16_000, availableMaxRates: [8_000, 16_000]))
+        XCTAssertNil(BluetoothStereoPolicy.recoverySampleRate(currentRate: 0, availableMaxRates: [16_000, 44_100]))
+    }
+
+    func testBluetoothStereoPolicyMatchesPairedInputAndOutputUIDs() {
+        XCTAssertTrue(BluetoothStereoPolicy.sameBluetoothDevice(outputUID: "AA-BB-CC:output", inputUID: "AA-BB-CC:input"))
+        XCTAssertTrue(BluetoothStereoPolicy.sameBluetoothDevice(outputUID: "AA-BB-CC", inputUID: "AA-BB-CC"))
+        XCTAssertFalse(BluetoothStereoPolicy.sameBluetoothDevice(outputUID: "AA-BB-CC:output", inputUID: "DD-EE-FF:input"))
+        XCTAssertFalse(BluetoothStereoPolicy.sameBluetoothDevice(outputUID: "", inputUID: ""))
+    }
 }

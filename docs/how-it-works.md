@@ -47,3 +47,7 @@ When **Mute Calls While Dictating** is enabled (and `QuacklessMic.driver` is ins
 3. Quackless watches CoreAudio's `kAudioProcessPropertyIsRunningInput` for dictation apps (built-in support for Superwhisper, Wispr Flow, MacWhisper, VoiceInk, Spokenly, Aqua Voice, Willow Voice, Monologue, Whispering, Handy, and macOS Dictation; add any other app from the popover's **Add App…** button or `quackless dictation-app add <bundle-id>`). While a dictation app is recording, `QuacklessMic.driver` fades `ReadInput` directly to silence over 10 ms and holds for 150 ms after release, so even `VoiceProcessingIO` apps (WhatsApp, FaceTime, Zoom, Meet) are muted cleanly.
 4. If a dictation app is set to Quackless Microphone (or an active call app bypasses Quackless Microphone), Quackless warns you immediately so neither breaks silently.
 5. Disabling the setting or quitting Quackless restores your physical microphone as macOS Default Input.
+
+## Lock to Mac Microphone
+
+When **Lock to Mac Microphone** is enabled, Quackless keeps macOS Default Input (and the physical source behind Quackless Microphone) off Bluetooth headsets so macOS does not drop them into mono HFP/SCO call quality. It also watches the default Bluetooth output's nominal sample rate and restores it to its highest stereo rate (44.1 or 48 kHz) if an app's call teardown (such as `VoiceProcessingIO`) leaves the headset stuck at 16 kHz HFP while its Bluetooth microphone is idle.

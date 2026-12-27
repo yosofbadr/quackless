@@ -177,6 +177,40 @@ enum HAL {
         [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(transport(device))
     }
 
+    static func availableNominalSampleRates(of device: AudioObjectID) -> [Float64] {
+        var address = address(kAudioDevicePropertyAvailableNominalSampleRates)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ranges = [AudioValueRange](repeating: AudioValueRange(), count: Int(size) / MemoryLayout<AudioValueRange>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &ranges) == noErr else { return [] }
+        return ranges.prefix(Int(size) / MemoryLayout<AudioValueRange>.size).map(\.mMaximum)
+    }
+
+    @discardableResult
+    static func setNominalSampleRate(_ rate: Float64, of device: AudioObjectID) -> OSStatus {
+        var address = address(kAudioDevicePropertyNominalSampleRate)
+        var value = rate
+        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float64>.size), &value)
+    }
+
+    static func isBluetoothMicRunning(for output: AudioObjectID, processes: [AudioProcess]) -> Bool {
+        guard let outputUID = uid(output) else { return false }
+        for device in objects(system, kAudioHardwarePropertyDevices) where isBluetooth(device) {
+            guard !objects(device, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput).isEmpty,
+                  let inputUID = uid(device),
+                  BluetoothStereoPolicy.sameBluetoothDevice(outputUID: outputUID, inputUID: inputUID)
+            else { continue }
+            if device == output {
+                if processes.contains(where: { $0.usesMicrophone && inputDevices(of: $0.objectID).contains(device) }) {
+                    return true
+                }
+            } else if isRunningSomewhere(device) {
+                return true
+            }
+        }
+        return false
+    }
+
     static func builtInMicrophone() -> AudioObjectID? {
         objects(system, kAudioHardwarePropertyDevices).first {
             transport($0) == kAudioDeviceTransportTypeBuiltIn

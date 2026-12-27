@@ -183,3 +183,24 @@ public struct CallHold: Sendable {
         }
     }
 }
+
+/// Decides when a Bluetooth output is stuck in low-rate HFP/SCO mode and can be restored to stereo A2DP.
+public enum BluetoothStereoPolicy {
+    public static let stereoRateFloor: Double = 44_100
+
+    public static func recoverySampleRate(currentRate: Double, availableMaxRates: [Double]) -> Double? {
+        guard currentRate > 0, currentRate < stereoRateFloor else { return nil }
+        guard let best = availableMaxRates.max(), best >= stereoRateFloor else { return nil }
+        return best
+    }
+
+    public static func sameBluetoothDevice(outputUID: String, inputUID: String) -> Bool {
+        let base: (String) -> String = { uid in
+            if uid.hasSuffix(":output") { return String(uid.dropLast(":output".count)) }
+            if uid.hasSuffix(":input") { return String(uid.dropLast(":input".count)) }
+            return uid
+        }
+        let lhs = base(outputUID)
+        return !lhs.isEmpty && lhs == base(inputUID)
+    }
+}

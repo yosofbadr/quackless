@@ -32,6 +32,8 @@ final class Agent {
     private var pending = false
     private var watched: Set<AudioObjectID> = []
     private var watchedMicDevice: AudioObjectID = 0
+    private var watchedOutputDevices: Set<AudioObjectID> = []
+    private var lastStereoRestore: (device: AudioObjectID, at: TimeInterval)?
     private var timer: DispatchSourceTimer?
     private var dictationReleaseWork: DispatchWorkItem?
 
@@ -274,6 +276,7 @@ final class Agent {
 
         let routingVirtualMic = reconcileMicGate()
         if !routingVirtualMic { lockMicrophone() }
+        restoreBluetoothStereoIfNeeded()
 
         callers = CallPolicy.callers(in: processes, ownPID: getpid(),
                                      ignored: CallPolicy.defaultIgnored + config.ignoredApps + config.dictationApps)
@@ -516,5 +519,30 @@ final class Agent {
               let builtIn = HAL.builtInMicrophone() else { return }
         let status = HAL.setDefaultInput(builtIn)
         if status != noErr { log.error("Switching to the built-in microphone failed: \(status)") }
+    }
+
+    /// Recovers Bluetooth outputs left in mono HFP/SCO (e.g. 16 kHz) when VoiceProcessingIO
+    /// restores a stale physical format after a call ends.
+    private func restoreBluetoothStereoIfNeeded() {
+        guard let output = HAL.defaultDevice(input: false), HAL.isBluetooth(output) else { return }
+        if watchedOutputDevices.insert(output).inserted {
+            listen(output, kAudioDevicePropertyNominalSampleRate)
+        }
+        guard config.micLock else { return }
+        let currentRate = HAL.value(output, kAudioDevicePropertyNominalSampleRate, default: Float64(0)) ?? 0
+        guard let targetRate = BluetoothStereoPolicy.recoverySampleRate(
+            currentRate: currentRate,
+            availableMaxRates: HAL.availableNominalSampleRates(of: output)
+        ) else { return }
+        guard !HAL.isBluetoothMicRunning(for: output, processes: processes) else { return }
+        let timestamp = now()
+        if let last = lastStereoRestore, last.device == output, timestamp - last.at < 2 { return }
+        lastStereoRestore = (output, timestamp)
+        let status = HAL.setNominalSampleRate(targetRate, of: output)
+        if status == noErr {
+            log.notice("Restored Bluetooth output sample rate from \(currentRate) Hz to \(targetRate) Hz")
+        } else {
+            log.error("Restoring Bluetooth output sample rate to \(targetRate) Hz failed: \(status)")
+        }
     }
 }
