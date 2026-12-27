@@ -15,7 +15,7 @@ Quackless sits in your menu bar with a popover for live audio control:
 - **Lock to Mac Microphone** stops Bluetooth headphones switching to muffled call sound.
 - **Mute Calls While Dictating** silences other apps' microphone input while you dictate (uses the optional virtual mic driver; install with `just install-driver`).
 
-There is also a [Raycast extension](raycast), a `quackless` command and a [skill for coding agents](skills/quackless). Run `quackless help` to see what the command can do.
+There is also a [Raycast extension](raycast), a `quackless` command (`quackless help`) and a [skill for coding agents](skills/quackless) (`npx skills add yosofbadr/quackless`).
 
 ## Install
 
@@ -46,4 +46,4 @@ To build it without Homebrew, clone this repo and run `./scripts/install.sh`.
 
 You need [just](https://just.systems). Run `just setup` once. `just dev` builds the app, installs it and opens it, and `just check` runs every check.
 
-[How it works](docs/how-it-works.md)
+[How it works](docs/how-it-works.md) · More tools by [Yosof Badr](https://yosofbadr.com).
