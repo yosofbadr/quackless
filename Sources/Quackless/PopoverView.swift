@@ -320,35 +320,43 @@ struct PopoverView: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
 
-            Toggle(isOn: Binding(
-                get: { status.micLock },
-                set: { model.send(Request(micLock: $0)) }
-            )) {
+            HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Lock to Mac Microphone")
                         .font(.system(size: 12))
                     Text("Keep Bluetooth headphones in high-quality stereo")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 8)
+                Toggle("", isOn: Binding(
+                    get: { status.micLock },
+                    set: { model.send(Request(micLock: $0)) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
             }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
 
-            Toggle(isOn: Binding(
-                get: { status.dictationMute },
-                set: { model.send(Request(dictationMute: $0)) }
-            )) {
+            HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Mute Calls While Dictating")
                         .font(.system(size: 12))
                     Text(status.dictationMuting ? "Muting calls now" : "Silences calls while a dictation app records")
                         .font(.system(size: 10))
                         .foregroundStyle(status.dictationMuting ? .green : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 8)
+                Toggle("", isOn: Binding(
+                    get: { status.dictationMute },
+                    set: { model.send(Request(dictationMute: $0)) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
             }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
 
             if status.dictationMute {
                 VStack(alignment: .leading, spacing: 6) {
