@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let agent: Agent
     private let server: ControlServer
     private let pulse: AppPulse
+    #if canImport(Sparkle)
+    private var updater: AppUpdater?
+    #endif
     private var menuBar: MenuBar?
     private var signals: [DispatchSourceSignal] = []
 
@@ -21,7 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditMenuIfNeeded()
         pulse.recordDailyActiveIfNeeded()
+        #if canImport(Sparkle)
+        let updater = AppUpdater()
+        self.updater = updater
+        let menuBar = MenuBar(agent: agent, pulse: pulse, updater: updater)
+        #else
         let menuBar = MenuBar(agent: agent, pulse: pulse)
+        #endif
         self.menuBar = menuBar
         agent.onUpdate = { MainActor.assumeIsolated { menuBar.refresh() } }
         agent.start()

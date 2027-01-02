@@ -11,6 +11,8 @@
   <key>CFBundleVersion</key><string>6</string>
   <key>LSMinimumSystemVersion</key><string>14.2</string>
   <key>LSUIElement</key><true/>
+  <key>SUFeedURL</key><string>https://ping.yosofbadr.com/appcast/quackless.xml</string>
+  <key>SUPublicEDKey</key><string>60z0i1uWYj9qYIkWvTTQ1ZqOCU6NN3WHux8/sfnsaCs=</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Quackless replays your apps' sound at full volume during calls. Nothing is recorded or sent anywhere.</string>
   <key>NSMicrophoneUsageDescription</key>

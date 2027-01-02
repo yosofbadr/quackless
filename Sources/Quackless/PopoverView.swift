@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(Sparkle)
+import Combine
+#endif
 import QuacklessCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,12 +11,41 @@ final class MenuBarModel: ObservableObject {
     @Published private(set) var status: Status
     @Published private(set) var activePhysicalMicUID: String?
     @Published private(set) var telemetryEnabled: Bool
+    #if canImport(Sparkle)
+    @Published private(set) var canCheckForUpdates = false
+    private let performCheckForUpdates: () -> Void
+    private var updaterCancellable: AnyCancellable?
+    #endif
     private let agent: Agent
     private let pulse: AppPulse
     private let presentFeedback: (String?) -> Void
     private var iconCache: [String: NSImage] = [:]
     private var nameCache: [String: String] = [:]
 
+    #if canImport(Sparkle)
+    init(
+        agent: Agent,
+        pulse: AppPulse = .shared,
+        updater: AppUpdater? = nil,
+        presentFeedback: @escaping (String?) -> Void = { _ in },
+        performCheckForUpdates: @escaping () -> Void = {}
+    ) {
+        self.agent = agent
+        self.pulse = pulse
+        self.presentFeedback = presentFeedback
+        self.performCheckForUpdates = performCheckForUpdates
+        self.status = agent.status()
+        self.activePhysicalMicUID = agent.activePhysicalMicUID
+        self.telemetryEnabled = pulse.isTelemetryEnabled
+        if let updater {
+            self.canCheckForUpdates = updater.canCheckForUpdates
+            self.updaterCancellable = updater.$canCheckForUpdates
+                .sink { [weak self] canCheck in
+                    self?.canCheckForUpdates = canCheck
+                }
+        }
+    }
+    #else
     init(agent: Agent, pulse: AppPulse = .shared, presentFeedback: @escaping (String?) -> Void = { _ in }) {
         self.agent = agent
         self.pulse = pulse
@@ -22,6 +54,7 @@ final class MenuBarModel: ObservableObject {
         self.activePhysicalMicUID = agent.activePhysicalMicUID
         self.telemetryEnabled = pulse.isTelemetryEnabled
     }
+    #endif
 
     func refresh() {
         status = agent.status()
@@ -41,6 +74,12 @@ final class MenuBarModel: ObservableObject {
     func openFeedback(errorContext: String? = nil) {
         presentFeedback(errorContext)
     }
+
+    #if canImport(Sparkle)
+    func checkForUpdates() {
+        performCheckForUpdates()
+    }
+    #endif
 
     func send(_ request: Request) {
         status = agent.handle(request)
@@ -496,6 +535,14 @@ struct PopoverView: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+
+                #if canImport(Sparkle)
+                Button("Check for Updates…") { model.checkForUpdates() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .disabled(!model.canCheckForUpdates)
+                #endif
 
                 Spacer()
 

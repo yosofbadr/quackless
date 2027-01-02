@@ -89,10 +89,28 @@ jobs:
           else
             echo "APPLE_NOTARY_KEY_P8_BASE64 is empty; skipping notarization."
           fi
+      - name: Install Sparkle sign_update
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SPARKLE_PRIVATE_KEY:-}" ]; then
+            echo "SPARKLE_PRIVATE_KEY is empty; skipping Sparkle sign_update setup."
+            exit 0
+          fi
+          sparkle_dir="$RUNNER_TEMP/sparkle"
+          rm -rf "$sparkle_dir"
+          mkdir -p "$sparkle_dir"
+          curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/2.11.2/Sparkle-2.11.2.tar.xz" \
+            -o "$sparkle_dir/Sparkle.tar.xz"
+          tar -xJf "$sparkle_dir/Sparkle.tar.xz" -C "$sparkle_dir" ./bin/sign_update
+          test -x "$sparkle_dir/bin/sign_update"
+          echo "SPARKLE_SIGN_UPDATE=$sparkle_dir/bin/sign_update" >> "$GITHUB_ENV"
       - name: Build and package release artifacts
         env:
           VERSION: ${{ github.ref_name }}
           SOURCE_REF: ${{ github.ref_name }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: ./scripts/dist.sh
       - name: Clean up signing keychain and notary key
         if: always()

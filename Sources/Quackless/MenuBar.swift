@@ -7,12 +7,40 @@ import SwiftUI
 final class MenuBar: NSObject {
     private let agent: Agent
     private let pulse: AppPulse
+    #if canImport(Sparkle)
+    private let updater: AppUpdater?
+    #endif
     private let feedbackPresenter: FeedbackWindowPresenter
     private let model: MenuBarModel
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
     private var icon: QuacklessIcon??
 
+    #if canImport(Sparkle)
+    init(agent: Agent, pulse: AppPulse = .shared, updater: AppUpdater? = nil) {
+        self.agent = agent
+        self.pulse = pulse
+        self.updater = updater
+        let presenter = FeedbackWindowPresenter(pulse: pulse)
+        self.feedbackPresenter = presenter
+        let popover = self.popover
+        self.model = MenuBarModel(
+            agent: agent,
+            pulse: pulse,
+            updater: updater,
+            presentFeedback: { errorContext in
+                popover.performClose(nil)
+                presenter.show(errorContext: errorContext)
+            },
+            performCheckForUpdates: {
+                popover.performClose(nil)
+                updater?.checkForUpdates()
+            }
+        )
+        super.init()
+        configurePopoverAndButton()
+    }
+    #else
     init(agent: Agent, pulse: AppPulse = .shared) {
         self.agent = agent
         self.pulse = pulse
@@ -24,7 +52,11 @@ final class MenuBar: NSObject {
             presenter.show(errorContext: errorContext)
         }
         super.init()
+        configurePopoverAndButton()
+    }
+    #endif
 
+    private func configurePopoverAndButton() {
         popover.behavior = .transient
         popover.animates = true
         popover.contentSize = NSSize(width: 344, height: 520)
@@ -69,6 +101,17 @@ final class MenuBar: NSObject {
 
     private func showContextMenu(from button: NSStatusBarButton) {
         let menu = NSMenu()
+        #if canImport(Sparkle)
+        if let updater {
+            let checkUpdates = menu.addItem(
+                withTitle: "Check for Updates…",
+                action: #selector(checkForUpdatesFromMenu),
+                keyEquivalent: ""
+            )
+            checkUpdates.target = self
+            checkUpdates.isEnabled = updater.canCheckForUpdates
+        }
+        #endif
         let feedback = menu.addItem(withTitle: "Send Feedback…", action: #selector(openFeedbackFromMenu), keyEquivalent: "")
         feedback.target = self
         let telemetry = menu.addItem(
@@ -85,6 +128,13 @@ final class MenuBar: NSObject {
         button.performClick(nil)
         item.menu = nil
     }
+
+    #if canImport(Sparkle)
+    @objc private func checkForUpdatesFromMenu() {
+        popover.performClose(nil)
+        updater?.checkForUpdates()
+    }
+    #endif
 
     @objc private func openFeedbackFromMenu() {
         popover.performClose(nil)
