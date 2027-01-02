@@ -14,17 +14,94 @@ concurrency:
 jobs:
   release:
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Check the tag against Info.plist
         run: test "$GITHUB_REF_NAME" = "v$(plutil -extract CFBundleShortVersionString raw Info.plist)"
-      - name: Pack the source
+      - name: Configure Apple signing and notarization
+        env:
+          APPLE_DEVELOPER_ID_CERT_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p dist
-          git archive --format=tar.gz --prefix="quackless-${version}/" "$GITHUB_REF_NAME" -o "dist/quackless-${version}-src.tar.gz"
-          cd dist && shasum -a 256 * > SHA256SUMS
+          set -euo pipefail
+          if [ -z "${APPLE_DEVELOPER_ID_CERT_P12_BASE64:-}" ]; then
+            echo "APPLE_DEVELOPER_ID_CERT_P12_BASE64 is empty; skipping Developer ID signing and notarization."
+            exit 0
+          fi
+
+          keychain_path="$RUNNER_TEMP/build.keychain-db"
+          cert_path="$RUNNER_TEMP/cert.p12"
+          keychain_password="$(openssl rand -base64 32)"
+
+          rm -f "$keychain_path" "$cert_path"
+          printf '%s' "$APPLE_DEVELOPER_ID_CERT_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$cert_path"
+
+          security create-keychain -p "$keychain_password" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_password" "$keychain_path"
+          security import "$cert_path" \
+            -P "${APPLE_DEVELOPER_ID_CERT_PASSWORD:-}" \
+            -A -t cert -f pkcs12 \
+            -k "$keychain_path"
+          rm -f "$cert_path"
+
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            kc="${kc%\"}"
+            kc="${kc#\"}"
+            [ -n "$kc" ] && existing_keychains+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain_path" ${existing_keychains[@]+"${existing_keychains[@]}"}
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$keychain_password" "$keychain_path"
+
+          identities="$(security find-identity -v -p codesigning "$keychain_path")"
+          if [ -n "${APPLE_TEAM_ID:-}" ]; then
+            identity="$(printf '%s\n' "$identities" | sed -nE "s/.*\"(Developer ID Application:[^\"]*\(${APPLE_TEAM_ID}\))\".*/\1/p" | head -n 1)"
+          else
+            identity="$(printf '%s\n' "$identities" | sed -nE 's/.*"(Developer ID Application:[^"]*)".*/\1/p' | head -n 1)"
+          fi
+          if [ -z "$identity" ]; then
+            echo "Could not find a Developer ID Application identity in $keychain_path" >&2
+            printf '%s\n' "$identities" >&2
+            exit 1
+          fi
+
+          echo "APPLE_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "APPLE_KEYCHAIN_PATH=$keychain_path" >> "$GITHUB_ENV"
+
+          if [ -n "${APPLE_NOTARY_KEY_P8_BASE64:-}" ]; then
+            if [ -z "${APPLE_NOTARY_KEY_ID:-}" ] || [ -z "${APPLE_NOTARY_ISSUER_ID:-}" ]; then
+              echo "APPLE_NOTARY_KEY_P8_BASE64 is set, but APPLE_NOTARY_KEY_ID or APPLE_NOTARY_ISSUER_ID is empty" >&2
+              exit 1
+            fi
+            notary_key_path="$RUNNER_TEMP/AuthKey.p8"
+            printf '%s' "$APPLE_NOTARY_KEY_P8_BASE64" | tr -d '[:space:]' | base64 --decode > "$notary_key_path"
+            chmod 600 "$notary_key_path"
+            echo "APPLE_NOTARY_KEY_PATH=$notary_key_path" >> "$GITHUB_ENV"
+            echo "APPLE_NOTARY_KEY_ID=$APPLE_NOTARY_KEY_ID" >> "$GITHUB_ENV"
+            echo "APPLE_NOTARY_ISSUER_ID=$APPLE_NOTARY_ISSUER_ID" >> "$GITHUB_ENV"
+          else
+            echo "APPLE_NOTARY_KEY_P8_BASE64 is empty; skipping notarization."
+          fi
+      - name: Build and package release artifacts
+        env:
+          VERSION: ${{ github.ref_name }}
+          SOURCE_REF: ${{ github.ref_name }}
+        run: ./scripts/dist.sh
+      - name: Clean up signing keychain and notary key
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/build.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+            rm -f "$RUNNER_TEMP/build.keychain-db"
+          fi
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/AuthKey.p8"
       - name: Create the release
         run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
         env:

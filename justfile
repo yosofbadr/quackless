@@ -12,6 +12,11 @@ setup:
 dev:
     ./scripts/install.sh
 
+# Build release archives in dist/ (set APPLE_SIGN_IDENTITY and APPLE_NOTARY_* to sign and notarize)
+[positional-arguments]
+dist *args:
+    ./scripts/dist.sh "$@"
+
 # Install the Quackless Microphone HAL driver (requires sudo and restarts coreaudiod)
 install-driver:
     ./scripts/install-driver.sh
