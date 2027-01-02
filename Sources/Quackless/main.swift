@@ -8,16 +8,20 @@ signal(SIGPIPE, SIG_IGN)
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let agent: Agent
     private let server: ControlServer
+    private let pulse: AppPulse
     private var menuBar: MenuBar?
     private var signals: [DispatchSourceSignal] = []
 
-    init(agent: Agent, server: ControlServer) {
+    init(agent: Agent, server: ControlServer, pulse: AppPulse) {
         self.agent = agent
         self.server = server
+        self.pulse = pulse
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let menuBar = MenuBar(agent: agent)
+        installEditMenuIfNeeded()
+        pulse.recordDailyActiveIfNeeded()
+        let menuBar = MenuBar(agent: agent, pulse: pulse)
         self.menuBar = menuBar
         agent.onUpdate = { MainActor.assumeIsolated { menuBar.refresh() } }
         agent.start()
@@ -28,6 +32,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             source.resume()
             return source
         }
+    }
+
+    private func installEditMenuIfNeeded() {
+        guard NSApp.mainMenu == nil else { return }
+        let mainMenu = NSMenu()
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        NSApp.mainMenu = mainMenu
     }
 
     /// Opening the app again is how a hidden icon comes back.
@@ -45,10 +66,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 do {
     let directory = Home.directory
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let agent = Agent(directory: directory)
+    let pulse = AppPulse.shared
+    let agent = Agent(directory: directory, pulse: pulse)
     let server = ControlServer(path: Home.socketPath) { agent.handle($0) }
     try server.start()
-    let delegate = MainActor.assumeIsolated { AppDelegate(agent: agent, server: server) }
+    let delegate = MainActor.assumeIsolated { AppDelegate(agent: agent, server: server, pulse: pulse) }
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.delegate = delegate

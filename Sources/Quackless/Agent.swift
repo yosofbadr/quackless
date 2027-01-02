@@ -11,6 +11,7 @@ final class Agent {
     /// Called on the main queue after every check, whether or not anything changed.
     var onUpdate: (() -> Void)?
     private let configURL: URL
+    private let pulse: AppPulse
     private var config: Config
     private let engine = ReplayEngine()
     private let perAppMixer = PerAppMixer()
@@ -36,8 +37,17 @@ final class Agent {
     private var lastStereoRestore: (device: AudioObjectID, at: TimeInterval)?
     private var timer: DispatchSourceTimer?
     private var dictationReleaseWork: DispatchWorkItem?
+    private var trackedSessionFeatures: Set<String> = []
+    private var lastTrackedAudioPermission: Permission?
+    private var lastTrackedMicPermission: Permission?
+    private var reportedAudioPermissionError: Permission?
+    private var reportedMicPermissionError: Permission?
+    private var reportedReplayErrorKind: String?
+    private var reportedMixerErrorKind: String?
+    private var reportedDictationErrorKind: String?
 
-    init(directory: URL) {
+    init(directory: URL, pulse: AppPulse = .shared) {
+        self.pulse = pulse
         configURL = directory.appendingPathComponent("config.json")
         config = (try? JSONDecoder().decode(Config.self, from: Data(contentsOf: configURL))) ?? Config()
     }
@@ -88,6 +98,7 @@ final class Agent {
             HAL.setOutputMuted(muted, of: out)
         }
 
+        let previous = config
         if next != config {
             config = next
             retryAfter = 0
@@ -97,11 +108,26 @@ final class Agent {
             } catch {
                 log.error("Saving settings failed: \(error.localizedDescription, privacy: .public)")
             }
+            if next.mode != previous.mode, next.mode != .off {
+                pulse.track("feature_used", properties: ["feature": "anti_ducking"])
+            }
+            if next.micLock, !previous.micLock {
+                pulse.track("feature_used", properties: ["feature": "mic_lock"])
+            }
+            if next.dictationMute, !previous.dictationMute {
+                pulse.track("feature_used", properties: ["feature": "mute_dictation"])
+            }
         }
         if let update = request.setAppVolume {
             let key = AppIdentity.normalize(update.app)
             if let entry = config.appVolumes[key] {
                 perAppMixer.setGainIfRunning(entry.muted ? 0 : Float32(entry.volume), for: key)
+                trackFeatureOncePerSession("per_app_volume")
+                if !entry.muted, entry.volume > 1.0 {
+                    trackFeatureOncePerSession("boost")
+                }
+            } else if update.volume != nil || update.muted != nil {
+                trackFeatureOncePerSession("per_app_volume")
             }
             askForPermission()
         }
@@ -239,6 +265,82 @@ final class Agent {
         reported = (meter.skips, meter.gaps)
     }
 
+    func refreshTelemetryState() {
+        trackPermissionStatusIfChanged()
+    }
+
+    private func trackFeatureOncePerSession(_ feature: String) {
+        guard pulse.isTelemetryEnabled else { return }
+        guard trackedSessionFeatures.insert(feature).inserted else { return }
+        pulse.track("feature_used", properties: ["feature": feature])
+    }
+
+    private func reportDriverError(
+        _ error: Error,
+        kind: String,
+        slot: ReferenceWritableKeyPath<Agent, String?>
+    ) {
+        guard self[keyPath: slot] != kind else { return }
+        self[keyPath: slot] = kind
+        pulse.track("driver_error", properties: ["error_kind": kind])
+        pulse.captureError(error, context: "audio_driver", properties: ["error_kind": kind])
+    }
+
+    private func trackPermissionStatusIfChanged() {
+        let audioPerm = PrivateAPI.permission()
+        if pulse.isTelemetryEnabled, audioPerm != lastTrackedAudioPermission {
+            lastTrackedAudioPermission = audioPerm
+            pulse.track("permission_status", properties: [
+                "granted": audioPerm == .granted ? "true" : "false",
+                "kind": "audio_capture",
+            ])
+        }
+        if config.mode != .off {
+            if audioPerm == .denied, reportedAudioPermissionError != .denied {
+                reportedAudioPermissionError = .denied
+                pulse.captureError(
+                    QuacklessPulseError.permissionDenied("audio_capture"),
+                    context: "permission",
+                    properties: ["kind": "audio_capture"]
+                )
+            } else if audioPerm == .unavailable, reportedAudioPermissionError != .unavailable {
+                reportedAudioPermissionError = .unavailable
+                pulse.captureError(
+                    QuacklessPulseError.permissionUnavailable,
+                    context: "permission",
+                    properties: ["kind": "audio_capture"]
+                )
+            } else if audioPerm == .granted {
+                reportedAudioPermissionError = nil
+            }
+        } else {
+            reportedAudioPermissionError = nil
+        }
+
+        if config.dictationMute {
+            let micPerm = HAL.micPermission()
+            if pulse.isTelemetryEnabled, micPerm != lastTrackedMicPermission {
+                lastTrackedMicPermission = micPerm
+                pulse.track("permission_status", properties: [
+                    "granted": micPerm == .granted ? "true" : "false",
+                    "kind": "microphone",
+                ])
+            }
+            if micPerm == .denied, reportedMicPermissionError != .denied {
+                reportedMicPermissionError = .denied
+                pulse.captureError(
+                    QuacklessPulseError.permissionDenied("microphone"),
+                    context: "permission",
+                    properties: ["kind": "microphone"]
+                )
+            } else if micPerm == .granted {
+                reportedMicPermissionError = nil
+            }
+        } else {
+            reportedMicPermissionError = nil
+        }
+    }
+
     private func checkHealth() {
         logDropouts()
         guard let target = engine.target else { return }
@@ -247,28 +349,35 @@ final class Agent {
                 !target.excluded.contains($0.objectID) && HAL.isPlaying($0.objectID, on: target.device)
             }
             if startWait.hasFailed(appIsPlaying: appIsPlaying, now: now()) {
-                fail("Audio did not start, so protection was paused")
+                fail("Audio did not start, so protection was paused", errorKind: "replay_did_not_start")
             }
             return
         }
         // After a busy spell two checks can run back to back, too close together to see audio move.
         guard now() - checkedAt > 1 else { return }
         checkedAt = now()
-        if engine.isFlowing() { failures = 0 } else { fail("Audio stopped flowing, so protection was paused") }
+        if engine.isFlowing() {
+            failures = 0
+        } else {
+            fail("Audio stopped flowing, so protection was paused", errorKind: "replay_stopped_flowing")
+        }
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, underlyingError: Error? = nil, errorKind: String) {
         engine.stop()
         error = message
         retryAfter = now() + CallPolicy.retryDelay(failures: failures)
         failures += 1
         log.error("\(message, privacy: .public)")
+        let reportedError = underlyingError ?? QuacklessPulseError.driverError(kind: errorKind, message: message)
+        reportDriverError(reportedError, kind: errorKind, slot: \.reportedReplayErrorKind)
     }
 
     private func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private func reconcile() {
         defer { onUpdate?() }
+        trackPermissionStatusIfChanged()
         processes = HAL.processes(known: processes)
         let current = Set(processes.map(\.objectID))
         for id in current.subtracting(watched) { listenProcess(id) }
@@ -293,7 +402,10 @@ final class Agent {
             engine.stop()
             engine.resetDropouts()
             reported = (0, 0)
-            if !wanted { error = nil }
+            if !wanted {
+                error = nil
+                reportedReplayErrorKind = nil
+            }
             return
         }
         guard now() >= retryAfter else { return }
@@ -304,7 +416,7 @@ final class Agent {
             excluded = previous.excluded.filter { current.contains($0) }
         }
         guard let own = processes.first(where: { $0.pid == getpid() })?.objectID else {
-            fail("macOS has not registered Quackless as an audio app yet")
+            fail("macOS has not registered Quackless as an audio app yet", errorKind: "audio_process_unregistered")
             return
         }
         // Exclude apps owned by PerAppMixer so they are never played twice.
@@ -324,15 +436,18 @@ final class Agent {
             startWait = StartWait()
             checkedAt = now()
             error = nil
+            reportedReplayErrorKind = nil
             log.notice("Protection on, \(self.callers.count) call process(es), \(target.sampleRate) Hz")
         } catch {
-            fail("\(error)")
+            fail("\(error)", underlyingError: error,
+                 errorKind: PulseDiagnostics.driverErrorKind(for: error, fallback: "replay_start_failed"))
         }
     }
 
     private func reconcilePerAppMixer() {
         guard PrivateAPI.permission() == .granted, let device = HAL.defaultDevice(input: false) else {
             perAppMixer.stopAll()
+            reportedMixerErrorKind = nil
             return
         }
         let grouped = AppIdentity.groupedProcesses(in: processes, ownPID: getpid())
@@ -347,7 +462,11 @@ final class Agent {
         }
         let rate = HAL.value(device, kAudioDevicePropertyNominalSampleRate, default: Float64(48_000)) ?? 48_000
         if let mixerError = perAppMixer.sync(desired: desired, device: device, sampleRate: rate) {
-            log.error("Per-app mixer error: \(mixerError, privacy: .public)")
+            log.error("Per-app mixer error: \(String(describing: mixerError), privacy: .public)")
+            let kind = PulseDiagnostics.driverErrorKind(for: mixerError, fallback: "per_app_mixer_error")
+            reportDriverError(mixerError, kind: kind, slot: \.reportedMixerErrorKind)
+        } else {
+            reportedMixerErrorKind = nil
         }
     }
 
@@ -402,6 +521,7 @@ final class Agent {
             micGate.clearMute(on: micDevice)
             dictationGate.reset()
             dictationError = nil
+            reportedDictationErrorKind = nil
             restorePhysicalInputIfNeeded()
             return false
         }
@@ -411,6 +531,11 @@ final class Agent {
             micGate.clearMute(on: nil)
             dictationGate.reset()
             dictationError = "Quackless Microphone driver is not installed"
+            reportDriverError(
+                QuacklessPulseError.driverError(kind: "mic_driver_missing", message: "Quackless Microphone driver is not installed"),
+                kind: "mic_driver_missing",
+                slot: \.reportedDictationErrorKind
+            )
             return false
         }
 
@@ -419,6 +544,7 @@ final class Agent {
             micGate.clearMute(on: micDevice)
             dictationGate.reset()
             dictationError = nil
+            reportedDictationErrorKind = nil
             restorePhysicalInputIfNeeded()
             return false
         }
@@ -428,6 +554,11 @@ final class Agent {
             micGate.clearMute(on: micDevice)
             dictationGate.reset()
             dictationError = "No physical microphone available"
+            reportDriverError(
+                QuacklessPulseError.driverError(kind: "no_physical_mic", message: "No physical microphone available"),
+                kind: "no_physical_mic",
+                slot: \.reportedDictationErrorKind
+            )
             return false
         }
 
@@ -435,6 +566,11 @@ final class Agent {
             let status = HAL.setDefaultInput(micDevice)
             if status != noErr {
                 dictationError = "Switching default microphone failed (\(status))"
+                reportDriverError(
+                    HALError(step: "Switching default microphone", status: status),
+                    kind: "default_input_switch_failed",
+                    slot: \.reportedDictationErrorKind
+                )
                 return false
             }
         }
@@ -447,6 +583,7 @@ final class Agent {
                 micGate.stop()
                 log.info("Mic gate idle")
             }
+            if dictationError == nil { reportedDictationErrorKind = nil }
             return true
         }
 
@@ -458,10 +595,13 @@ final class Agent {
             do {
                 try micGate.start(target)
                 dictationError = nil
+                reportedDictationErrorKind = nil
                 log.notice("Mic gate active, source=\(HAL.name(sourceMic) ?? "unknown", privacy: .public)")
             } catch {
                 micGate.stop()
                 dictationError = "\(error)"
+                let kind = PulseDiagnostics.driverErrorKind(for: error, fallback: "mic_gate_error")
+                reportDriverError(error, kind: kind, slot: \.reportedDictationErrorKind)
             }
         }
         return true

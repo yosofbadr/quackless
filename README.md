@@ -36,7 +36,7 @@ To build it without Homebrew, clone this repo and run `./scripts/install.sh`.
 
 ## Good to know
 
-- Nothing is recorded or sent anywhere. macOS asks for the recording permission because Quackless plays your apps' sound back itself.
+- Nothing is recorded or sent anywhere by default. macOS asks for the recording permission because Quackless plays your apps' sound back itself. Optional anonymous usage and error stats (never audio, app names, or device names) stay off unless you enable them in the menu, and **Send Feedback…** only sends what you review and submit.
 - Sound from the call app isn't protected. For a call in your browser, that can include other tabs.
 - If you share your whole screen, people may hear your sound twice. Share a window instead.
 - Other apps that change volume per app can clash with it, so quit them first.

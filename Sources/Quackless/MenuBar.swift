@@ -6,14 +6,23 @@ import SwiftUI
 @MainActor
 final class MenuBar: NSObject {
     private let agent: Agent
+    private let pulse: AppPulse
+    private let feedbackPresenter: FeedbackWindowPresenter
     private let model: MenuBarModel
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let popover = NSPopover()
     private var icon: QuacklessIcon??
 
-    init(agent: Agent) {
+    init(agent: Agent, pulse: AppPulse = .shared) {
         self.agent = agent
-        self.model = MenuBarModel(agent: agent)
+        self.pulse = pulse
+        let presenter = FeedbackWindowPresenter(pulse: pulse)
+        self.feedbackPresenter = presenter
+        let popover = self.popover
+        self.model = MenuBarModel(agent: agent, pulse: pulse) { errorContext in
+            popover.performClose(nil)
+            presenter.show(errorContext: errorContext)
+        }
         super.init()
 
         popover.behavior = .transient
@@ -60,11 +69,30 @@ final class MenuBar: NSObject {
 
     private func showContextMenu(from button: NSStatusBarButton) {
         let menu = NSMenu()
+        let feedback = menu.addItem(withTitle: "Send Feedback…", action: #selector(openFeedbackFromMenu), keyEquivalent: "")
+        feedback.target = self
+        let telemetry = menu.addItem(
+            withTitle: "Share Anonymous Stats & Errors",
+            action: #selector(toggleTelemetryFromMenu),
+            keyEquivalent: ""
+        )
+        telemetry.target = self
+        telemetry.state = pulse.isTelemetryEnabled ? .on : .off
+        menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "Quit Quackless", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
         item.menu = menu
         button.performClick(nil)
         item.menu = nil
+    }
+
+    @objc private func openFeedbackFromMenu() {
+        popover.performClose(nil)
+        feedbackPresenter.show(errorContext: nil)
+    }
+
+    @objc private func toggleTelemetryFromMenu() {
+        model.setTelemetryEnabled(!pulse.isTelemetryEnabled)
     }
 
     @objc private func quitApp() { NSApp.terminate(nil) }

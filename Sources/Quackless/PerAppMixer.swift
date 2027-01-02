@@ -128,14 +128,14 @@ final class PerAppMixer {
         taps[bundleID]?.setGain(gain)
     }
 
-    func sync(desired: [Desired], device: AudioObjectID, sampleRate: Float64) -> String? {
+    func sync(desired: [Desired], device: AudioObjectID, sampleRate: Float64) -> Error? {
         let wantedByID = Dictionary(uniqueKeysWithValues: desired.map { ($0.bundleID, $0) })
 
         for bundleID in Array(taps.keys) where wantedByID[bundleID] == nil {
             taps.removeValue(forKey: bundleID)?.stop()
         }
 
-        var firstError: String?
+        var firstError: Error?
         for item in desired {
             guard !item.processes.isEmpty else {
                 taps.removeValue(forKey: item.bundleID)?.stop()
@@ -153,7 +153,7 @@ final class PerAppMixer {
                                                  sampleRate: sampleRate, processes: item.processes,
                                                  initialGain: item.gain)
             } catch {
-                if firstError == nil { firstError = "\(error)" }
+                if firstError == nil { firstError = error }
             }
         }
         return firstError

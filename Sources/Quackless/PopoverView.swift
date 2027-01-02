@@ -7,19 +7,39 @@ import UniformTypeIdentifiers
 final class MenuBarModel: ObservableObject {
     @Published private(set) var status: Status
     @Published private(set) var activePhysicalMicUID: String?
+    @Published private(set) var telemetryEnabled: Bool
     private let agent: Agent
+    private let pulse: AppPulse
+    private let presentFeedback: (String?) -> Void
     private var iconCache: [String: NSImage] = [:]
     private var nameCache: [String: String] = [:]
 
-    init(agent: Agent) {
+    init(agent: Agent, pulse: AppPulse = .shared, presentFeedback: @escaping (String?) -> Void = { _ in }) {
         self.agent = agent
+        self.pulse = pulse
+        self.presentFeedback = presentFeedback
         self.status = agent.status()
         self.activePhysicalMicUID = agent.activePhysicalMicUID
+        self.telemetryEnabled = pulse.isTelemetryEnabled
     }
 
     func refresh() {
         status = agent.status()
         activePhysicalMicUID = agent.activePhysicalMicUID
+        telemetryEnabled = pulse.isTelemetryEnabled
+    }
+
+    func setTelemetryEnabled(_ enabled: Bool) {
+        pulse.isTelemetryEnabled = enabled
+        telemetryEnabled = enabled
+        if enabled {
+            pulse.recordDailyActiveIfNeeded()
+            agent.refreshTelemetryState()
+        }
+    }
+
+    func openFeedback(errorContext: String? = nil) {
+        presentFeedback(errorContext)
     }
 
     func send(_ request: Request) {
@@ -96,6 +116,7 @@ struct PopoverView: View {
     @ObservedObject var model: MenuBarModel
     @State private var showOutputs = true
     @State private var showInputs = false
+    @State private var showPrivacy = false
 
     private var status: Status { model.status }
 
@@ -112,6 +133,7 @@ struct PopoverView: View {
                     appsSection
                     devicesSection
                     microphoneControlsSection
+                    privacySection
                 }
                 .padding(14)
             }
@@ -167,21 +189,43 @@ struct PopoverView: View {
             WarningBanner(
                 message: "Allow System Audio Recording for call protection and per-app volume.",
                 buttonTitle: "Open Settings",
-                action: model.openPrivacySettings
+                action: model.openPrivacySettings,
+                secondaryButtonTitle: status.permission == .denied ? "Report Error" : nil,
+                secondaryAction: status.permission == .denied
+                    ? { model.openFeedback(errorContext: "System Audio Recording permission denied") }
+                    : nil
+            )
+        } else if status.permission == .unavailable {
+            WarningBanner(
+                message: "System Audio Recording is not available on this macOS version.",
+                buttonTitle: "Report Error",
+                action: { model.openFeedback(errorContext: "System Audio Recording permission unavailable") }
             )
         }
         if status.dictationMute, status.micPermission == .denied || status.micPermission == .undecided {
             WarningBanner(
                 message: "Allow Microphone access to mute calls while dictating.",
                 buttonTitle: "Open Settings",
-                action: model.openMicPrivacySettings
+                action: model.openMicPrivacySettings,
+                secondaryButtonTitle: status.micPermission == .denied ? "Report Error" : nil,
+                secondaryAction: status.micPermission == .denied
+                    ? { model.openFeedback(errorContext: "Microphone permission denied") }
+                    : nil
             )
         }
         if let error = status.error {
-            WarningBanner(message: error, buttonTitle: nil, action: nil)
+            WarningBanner(
+                message: error,
+                buttonTitle: "Report Error",
+                action: { model.openFeedback(errorContext: error) }
+            )
         }
         if status.dictationMute, let dictationError = status.dictationError {
-            WarningBanner(message: dictationError, buttonTitle: nil, action: nil)
+            WarningBanner(
+                message: dictationError,
+                buttonTitle: "Report Error",
+                action: { model.openFeedback(errorContext: dictationError) }
+            )
         }
     }
 
@@ -399,26 +443,67 @@ struct PopoverView: View {
         }
     }
 
+    private var privacySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DisclosureSectionHeader(
+                title: "PRIVACY & DIAGNOSTICS",
+                subtitle: model.telemetryEnabled ? "On" : "Off",
+                isExpanded: $showPrivacy
+            )
+            if showPrivacy {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Share anonymous stats & errors")
+                            .font(.system(size: 12))
+                        Text("Off by default. Sends version, feature counts, and redacted errors with a daily rotating ID. Never app names, devices, or audio.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Toggle("", isOn: Binding(
+                        get: { model.telemetryEnabled },
+                        set: { model.setTelemetryEnabled($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                }
+            }
+        }
+    }
+
     private var footerSection: some View {
-        HStack(spacing: 12) {
-            Toggle("Open at Login", isOn: Binding(
-                get: { status.openAtLogin },
-                set: { model.send(Request(openAtLogin: $0)) }
-            ))
-            .toggleStyle(.checkbox)
-            .font(.system(size: 11))
-
-            Spacer()
-
-            Button("Hide Icon") { model.send(Request(menuIcon: false)) }
-                .buttonStyle(.plain)
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Toggle("Open at Login", isOn: Binding(
+                    get: { status.openAtLogin },
+                    set: { model.send(Request(openAtLogin: $0)) }
+                ))
+                .toggleStyle(.checkbox)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
 
-            Button("Quit") { model.quit() }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                Spacer()
+
+                Button("Hide Icon") { model.send(Request(menuIcon: false)) }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 12) {
+                Button("Send Feedback…") { model.openFeedback() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button("Quit") { model.quit() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -609,19 +694,37 @@ private struct WarningBanner: View {
     let message: String
     let buttonTitle: String?
     let action: (() -> Void)?
+    var secondaryButtonTitle: String? = nil
+    var secondaryAction: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(.orange)
-            Text(message)
-                .font(.system(size: 11))
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            if let buttonTitle, let action {
-                Button(buttonTitle, action: action)
-                    .controlSize(.small)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.orange)
+                    .padding(.top, 1)
+                Text(message)
+                    .font(.system(size: 11))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if secondaryButtonTitle == nil, let buttonTitle, let action {
+                    Button(buttonTitle, action: action)
+                        .controlSize(.small)
+                }
+            }
+            if let secondaryButtonTitle, let secondaryAction {
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button(secondaryButtonTitle, action: secondaryAction)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    if let buttonTitle, let action {
+                        Button(buttonTitle, action: action)
+                            .controlSize(.small)
+                    }
+                }
             }
         }
         .padding(8)
